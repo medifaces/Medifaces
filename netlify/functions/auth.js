@@ -1,4 +1,4 @@
-import { getDatabase, inMemoryDB } from './utils/db.js';
+import { getDatabase, inMemoryDB, isServerlessProduction } from './utils/db.js';
 import { signToken, verifyToken, hashPassword, comparePassword } from './utils/auth.js';
 
 // Rate Limiting in-memory map: ip -> { count, resetAt }
@@ -36,7 +36,10 @@ export const handler = async (event) => {
     return { statusCode: 200, headers, body: '' };
   }
 
-  const { isPostgres, sql } = getDatabase();
+  const { isPostgres, sql, dbError } = getDatabase();
+  if (!isPostgres && isServerlessProduction()) {
+    return { statusCode: 500, headers, body: JSON.stringify({ error: dbError || 'Database Neon tidak terhubung di Netlify Functions.' }) };
+  }
 
   try {
     const body = event.body ? JSON.parse(event.body) : {};

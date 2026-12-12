@@ -27,6 +27,7 @@ export const App: React.FC = () => {
   const [employeeTab, setEmployeeTab] = useState<EmployeeTab>('home');
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [cameraType, setCameraType] = useState<'masuk' | 'pulang'>('masuk');
+  const [selectedShiftId, setSelectedShiftId] = useState<number>(1);
   const [latestAttendanceRecord, setLatestAttendanceRecord] = useState<any>(null);
   const [isHistoryActive, setIsHistoryActive] = useState<boolean>(false);
 
@@ -76,6 +77,7 @@ export const App: React.FC = () => {
           {isCameraActive ? (
             <CameraScreen
               attendanceType={cameraType}
+              shiftId={selectedShiftId}
               onBack={() => setIsCameraActive(false)}
               onSuccess={(record) => {
                 if (record) {
@@ -104,8 +106,9 @@ export const App: React.FC = () => {
             >
               {employeeTab === 'home' && (
                 <HomeScreen
-                  onGoToAbsen={(tipe) => {
+                  onGoToAbsen={(tipe, shiftId) => {
                     setCameraType(tipe);
+                    if (shiftId) setSelectedShiftId(shiftId);
                     setIsCameraActive(true);
                   }}
                   onGoToRiwayat={() => setIsHistoryActive(true)}

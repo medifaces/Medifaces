@@ -249,6 +249,7 @@ export const api = {
     month?: string;
     start_date?: string;
     end_date?: string;
+    include_photos?: boolean;
   }): Promise<{
     records: AbsensiRecord[];
     summary: {
@@ -284,6 +285,7 @@ export const api = {
     if (params?.month) q.append('month', params.month);
     if (params?.start_date) q.append('start_date', params.start_date);
     if (params?.end_date) q.append('end_date', params.end_date);
+    if (params?.include_photos) q.append('include_photos', '1');
     const query = q.toString() ? `?${q.toString()}` : '';
     return await apiRequest(`/laporan${query}`, { method: 'GET' });
   },

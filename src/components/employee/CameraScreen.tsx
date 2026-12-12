@@ -5,11 +5,12 @@ import { ArrowLeft, MapPin, Eye, CheckCircle2, AlertTriangle, RefreshCw, X } fro
 
 interface Props {
   attendanceType?: 'masuk' | 'pulang';
+  shiftId?: number;
   onBack: () => void;
   onSuccess: (record?: any) => void;
 }
 
-export const CameraScreen: React.FC<Props> = ({ attendanceType, onBack, onSuccess }) => {
+export const CameraScreen: React.FC<Props> = ({ attendanceType, shiftId = 1, onBack, onSuccess }) => {
   const { user } = useAuth();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -166,17 +167,17 @@ export const CameraScreen: React.FC<Props> = ({ attendanceType, onBack, onSucces
     setSuccessMessage(null);
 
     try {
-      // Tangkap frame foto dari video stream jika ada
+      // Tangkap frame foto ringkas dari video stream jika ada
       let photoBase64 = '';
       if (videoRef.current && canvasRef.current) {
         const video = videoRef.current;
         const canvas = canvasRef.current;
-        canvas.width = video.videoWidth || 320;
-        canvas.height = video.videoHeight || 240;
+        canvas.width = 240;
+        canvas.height = 180;
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          photoBase64 = canvas.toDataURL('image/jpeg', 0.8);
+          photoBase64 = canvas.toDataURL('image/jpeg', 0.6);
         }
       }
 
@@ -193,7 +194,7 @@ export const CameraScreen: React.FC<Props> = ({ attendanceType, onBack, onSucces
         skor_wajah: 94.0, // Indikator validasi liveness
         liveness_passed: livenessPassed,
         foto_base64: photoBase64,
-        shift_id: 1,
+        shift_id: shiftId,
       });
 
       // MATIKAN KAMERA SEGERA SETELAH BERHASIL

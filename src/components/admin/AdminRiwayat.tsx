@@ -25,6 +25,7 @@ export const AdminRiwayat: React.FC = () => {
       const res = await api.getLaporan({
         unit: unitFilter,
         status: statusFilter,
+        include_photos: true,
       });
       if (res?.records) {
         setRecords(res.records);

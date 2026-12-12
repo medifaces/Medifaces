@@ -1,4 +1,4 @@
-import { getDatabase, inMemoryDB } from './utils/db.js';
+import { getDatabase, inMemoryDB, isServerlessProduction } from './utils/db.js';
 import { verifyToken } from './utils/auth.js';
 import { calculateHaversineDistance } from './utils/geofence.js';
 
@@ -30,7 +30,10 @@ export const handler = async (event) => {
     return { statusCode: 401, headers, body: JSON.stringify({ error: 'Sesi tidak valid.' }) };
   }
 
-  const { isPostgres, sql } = getDatabase();
+  const { isPostgres, sql, dbError } = getDatabase();
+  if (!isPostgres && isServerlessProduction()) {
+    return { statusCode: 500, headers, body: JSON.stringify({ error: dbError || 'Database Neon tidak terhubung di Netlify Functions.' }) };
+  }
 
   try {
     const { now, todayStr, wibHour, wibMinute } = getJakartaNow();
@@ -43,7 +46,9 @@ export const handler = async (event) => {
 
       if (isPostgres) {
         const rows = await sql`
-          SELECT a.*, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+          SELECT a.id, a.user_id, a.shift_id, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                 a.jam_masuk, a.jam_pulang, a.status, a.jarak_meter, a.skor_wajah,
+                 a.lat, a.lng, a.is_simulated_gps, a.keterangan, a.created_at,
                  s.nama_shift, s.jam_masuk as shift_masuk, s.jam_pulang as shift_pulang 
           FROM absensi a
           LEFT JOIN shifts s ON a.shift_id = s.id
@@ -55,8 +60,8 @@ export const handler = async (event) => {
         const pRows = await sql`SELECT * FROM pengaturan ORDER BY id LIMIT 1`;
         pengaturan = pRows[0];
 
-        const sRows = await sql`SELECT * FROM shifts WHERE id = 1 LIMIT 1`;
-        shift = sRows[0];
+        const sRows = await sql`SELECT * FROM shifts ORDER BY id ASC LIMIT 1`;
+        shift = sRows[0] || null;
       } else {
         record = inMemoryDB.absensi.find(a => a.user_id === user.id && a.tanggal === todayStr) || null;
         pengaturan = inMemoryDB.pengaturan;
@@ -199,9 +204,21 @@ export const handler = async (event) => {
 
       // Cek Shift & Status Keterlambatan (menggunakan jam WIB Asia/Jakarta)
       let shiftObj = inMemoryDB.shifts.find(s => s.id === Number(shift_id)) || inMemoryDB.shifts[0];
+      let resolvedShiftId = Number(shift_id) || 1;
       if (isPostgres) {
-        const sRows = await sql`SELECT * FROM shifts WHERE id = ${Number(shift_id)} LIMIT 1`;
-        if (sRows[0]) shiftObj = sRows[0];
+        const sRows = await sql`SELECT * FROM shifts WHERE id = ${resolvedShiftId} LIMIT 1`;
+        if (sRows[0]) {
+          shiftObj = sRows[0];
+          resolvedShiftId = sRows[0].id;
+        } else {
+          const fallbackShift = await sql`SELECT * FROM shifts ORDER BY id ASC LIMIT 1`;
+          if (fallbackShift[0]) {
+            shiftObj = fallbackShift[0];
+            resolvedShiftId = fallbackShift[0].id;
+          } else {
+            resolvedShiftId = null;
+          }
+        }
       }
 
       const [shiftHour, shiftMin] = String(shiftObj?.jam_masuk || '08:00').split(':').map(Number);
@@ -217,7 +234,9 @@ export const handler = async (event) => {
       if (tipe === 'masuk') {
         if (isPostgres) {
           const existingRows = await sql`
-            SELECT *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+            SELECT id, user_id, shift_id, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal,
+                   jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
+                   lat, lng, is_simulated_gps, keterangan, created_at
             FROM absensi
             WHERE user_id = ${user.id} AND tanggal = ${todayStr}::date
             ORDER BY id DESC LIMIT 1
@@ -228,7 +247,7 @@ export const handler = async (event) => {
           } else if (existingRows[0]) {
             const updated = await sql`
               UPDATE absensi
-              SET shift_id = ${Number(shift_id)},
+              SET shift_id = ${resolvedShiftId},
                   jam_masuk = NOW(),
                   status = ${statusAbsen},
                   jarak_meter = ${distance},
@@ -239,7 +258,9 @@ export const handler = async (event) => {
                   is_simulated_gps = ${!!is_simulated_gps},
                   keterangan = ${keteranganText}
               WHERE id = ${existingRows[0].id}
-              RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+              RETURNING id, user_id, shift_id, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal,
+                        jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
+                        lat, lng, is_simulated_gps, keterangan, created_at
             `;
             resultRecord = updated[0];
           } else {
@@ -248,11 +269,13 @@ export const handler = async (event) => {
                 user_id, shift_id, tanggal, jam_masuk, status, jarak_meter, skor_wajah, 
                 foto_masuk, lat, lng, is_simulated_gps, keterangan
               ) VALUES (
-                ${user.id}, ${Number(shift_id)}, ${todayStr}::date, NOW(), ${statusAbsen}, ${distance}, 
+                ${user.id}, ${resolvedShiftId}, ${todayStr}::date, NOW(), ${statusAbsen}, ${distance}, 
                 ${skor_wajah}, ${foto_base64 || ''}, ${lat}, ${lng}, ${!!is_simulated_gps}, 
                 ${keteranganText}
               )
-              RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+              RETURNING id, user_id, shift_id, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal,
+                        jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
+                        lat, lng, is_simulated_gps, keterangan, created_at
             `;
             resultRecord = inserted[0];
           }
@@ -299,7 +322,9 @@ export const handler = async (event) => {
             UPDATE absensi 
             SET jam_pulang = NOW(), foto_pulang = ${foto_base64 || ''}
             WHERE user_id = ${user.id} AND tanggal = ${todayStr}::date
-            RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+            RETURNING id, user_id, shift_id, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal,
+                      jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
+                      lat, lng, is_simulated_gps, keterangan, created_at
           `;
           if (updated[0]) {
             resultRecord = updated[0];
@@ -309,10 +334,12 @@ export const handler = async (event) => {
                 user_id, shift_id, tanggal, jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
                 foto_pulang, lat, lng, is_simulated_gps, keterangan
               ) VALUES (
-                ${user.id}, ${Number(shift_id)}, ${todayStr}::date, NOW(), NOW(), 'Hadir', ${distance},
+                ${user.id}, ${resolvedShiftId}, ${todayStr}::date, NOW(), NOW(), 'Hadir', ${distance},
                 ${skor_wajah}, ${foto_base64 || ''}, ${lat}, ${lng}, ${!!is_simulated_gps}, 'Absen pulang tercatat'
               )
-              RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+              RETURNING id, user_id, shift_id, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal,
+                        jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
+                        lat, lng, is_simulated_gps, keterangan, created_at
             `;
             resultRecord = inserted[0];
           }
@@ -380,10 +407,19 @@ export const handler = async (event) => {
 
   async function recordAuditLog(logData) {
     try {
+      const jarakVal =
+        logData.jarak_meter !== null && logData.jarak_meter !== undefined
+          ? Number(logData.jarak_meter)
+          : null;
+      const skorVal =
+        logData.skor_wajah !== null && logData.skor_wajah !== undefined
+          ? Number(logData.skor_wajah)
+          : null;
+
       if (isPostgres) {
         await sql`
           INSERT INTO audit_log (user_id, action, status, alasan, jarak_meter, skor_wajah)
-          VALUES (${logData.user_id}, ${logData.action}, ${logData.status}, ${logData.alasan}, ${logData.jarak_meter || null}, ${logData.skor_wajah || null})
+          VALUES (${logData.user_id}, ${logData.action}, ${logData.status}, ${logData.alasan}, ${jarakVal}, ${skorVal})
         `;
       } else {
         inMemoryDB.audit_log.unshift({

@@ -1,4 +1,4 @@
-import { getDatabase, inMemoryDB } from './utils/db.js';
+import { getDatabase, inMemoryDB, isServerlessProduction } from './utils/db.js';
 import { verifyToken, hashPassword } from './utils/auth.js';
 
 export const handler = async (event) => {
@@ -27,7 +27,10 @@ export const handler = async (event) => {
     };
   }
 
-  const { isPostgres, sql } = getDatabase();
+  const { isPostgres, sql, dbError } = getDatabase();
+  if (!isPostgres && isServerlessProduction()) {
+    return { statusCode: 500, headers, body: JSON.stringify({ error: dbError || 'Database Neon tidak terhubung di Netlify Functions.' }) };
+  }
 
   try {
     // 1. GET LIST PEGAWAI

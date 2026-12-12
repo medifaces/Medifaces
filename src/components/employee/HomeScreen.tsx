@@ -6,7 +6,7 @@ import { StatusBadge } from '../common/StatusBadge';
 import { formatJamWIB, getCurrentMonthWIB } from '../../utils/formatters';
 
 interface Props {
-  onGoToAbsen: (type: 'masuk' | 'pulang') => void;
+  onGoToAbsen: (type: 'masuk' | 'pulang', shiftId?: number) => void;
   onGoToRiwayat: () => void;
   lastRecordUpdate?: any;
 }
@@ -133,7 +133,7 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
 
   const handleAbsenClick = () => {
     const targetType = hasCheckedIn && !hasCheckedOut ? 'pulang' : 'masuk';
-    onGoToAbsen(targetType);
+    onGoToAbsen(targetType, currentShift.id);
   };
 
   const [shiftStartStr, shiftEndStr] = currentShift.jam.split('-');

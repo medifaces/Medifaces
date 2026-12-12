@@ -44,13 +44,17 @@ export const AdminDashboard: React.FC = () => {
   const [lateToday, setLateToday] = useState<any[]>([]);
   const [pendingIzin, setPendingIzin] = useState<any[]>([]);
   const [unEnrolledCount, setUnEnrolledCount] = useState<number>(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    loadDashboardData();
+    loadDashboardData(false);
+    const interval = setInterval(() => loadDashboardData(true), 15000);
+    return () => clearInterval(interval);
   }, []);
 
-  const loadDashboardData = async () => {
-    setLoading(true);
+  const loadDashboardData = async (silent: boolean = false) => {
+    if (!silent) setLoading(true);
+    setErrorMsg(null);
     try {
       const res = await api.getLaporan();
       if (res?.dashboard) {
@@ -74,19 +78,26 @@ export const AdminDashboard: React.FC = () => {
       if (res?.rekapUnit) {
         setUnitDiscipline(res.rekapUnit);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Load dashboard error:', e);
+      setErrorMsg(e?.message || 'Gagal memuat data dashboard dari server.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="bg-red-50 border border-[#D14343]/40 text-[#D14343] px-4 py-3 rounded-[16px] text-xs font-bold">
+          {errorMsg}
+        </div>
+      )}
+
       <div className="flex justify-end">
         <button
           type="button"
-          onClick={loadDashboardData}
+          onClick={() => loadDashboardData(false)}
           disabled={loading}
           className="h-[44px] px-4 rounded-full bg-white border border-[#BFE0F5] text-[#1479BD] text-xs font-bold inline-flex items-center gap-2 shadow-sm hover:bg-[#DCEDF8] transition active:scale-95 disabled:opacity-50"
         >

@@ -1,4 +1,4 @@
-import { getDatabase, inMemoryDB } from './utils/db.js';
+import { getDatabase, inMemoryDB, isServerlessProduction } from './utils/db.js';
 import { verifyToken } from './utils/auth.js';
 
 function getJakartaTodayStr() {
@@ -27,6 +27,15 @@ function getCurrentWeekDaysWIB() {
   });
 }
 
+function normalizeDateStr(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    const wib = new Date(val.getTime() + 7 * 60 * 60 * 1000);
+    return wib.toISOString().slice(0, 10);
+  }
+  return String(val).slice(0, 10);
+}
+
 export const handler = async (event) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -44,7 +53,14 @@ export const handler = async (event) => {
     return { statusCode: 401, headers, body: JSON.stringify({ error: 'Sesi tidak valid.' }) };
   }
 
-  const { isPostgres, sql } = getDatabase();
+  const { isPostgres, sql, dbError } = getDatabase();
+  if (!isPostgres && isServerlessProduction()) {
+    return {
+      statusCode: 500,
+      headers,
+      body: JSON.stringify({ error: dbError || 'Database Neon tidak terhubung di Netlify Functions.' }),
+    };
+  }
 
   try {
     const params = event.queryStringParameters || {};
@@ -53,6 +69,7 @@ export const handler = async (event) => {
     const startDate = params.start_date || '';
     const endDate = params.end_date || '';
     const monthFilter = params.month || ''; // 'YYYY-MM' atau 'all'
+    const includePhotos = params.include_photos === '1';
 
     // 1. GET RIWAYAT & LAPORAN & DASHBOARD
     if (event.httpMethod === 'GET') {
@@ -62,19 +79,39 @@ export const handler = async (event) => {
 
       if (isPostgres) {
         if (user.role === 'sdm') {
-          allRecords = await sql`
-            SELECT a.*, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
-                   u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
-            FROM absensi a
-            JOIN users u ON a.user_id = u.id
-            LEFT JOIN shifts s ON a.shift_id = s.id
-            ORDER BY a.tanggal DESC, a.id DESC
-          `;
+          if (includePhotos) {
+            allRecords = await sql`
+              SELECT a.id, a.user_id, a.shift_id,
+                     TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                     a.jam_masuk, a.jam_pulang, a.status, a.jarak_meter, a.skor_wajah,
+                     a.foto_masuk, a.foto_pulang,
+                     a.lat, a.lng, a.is_simulated_gps, a.keterangan, a.created_at,
+                     u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
+              FROM absensi a
+              JOIN users u ON a.user_id = u.id
+              LEFT JOIN shifts s ON a.shift_id = s.id
+              ORDER BY a.tanggal DESC, a.id DESC
+            `;
+          } else {
+            allRecords = await sql`
+              SELECT a.id, a.user_id, a.shift_id,
+                     TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                     a.jam_masuk, a.jam_pulang, a.status, a.jarak_meter, a.skor_wajah,
+                     a.lat, a.lng, a.is_simulated_gps, a.keterangan, a.created_at,
+                     u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
+              FROM absensi a
+              JOIN users u ON a.user_id = u.id
+              LEFT JOIN shifts s ON a.shift_id = s.id
+              ORDER BY a.tanggal DESC, a.id DESC
+            `;
+          }
+
           allStaff = await sql`
             SELECT id, nip, nama, unit, jabatan, face_descriptor, is_active
             FROM users
             WHERE role = 'karyawan' AND is_active = TRUE
           `;
+
           pendingIzin = await sql`
             SELECT p.id, p.user_id, p.jenis, p.keterangan, p.status,
                    TO_CHAR(p.tanggal_mulai, 'YYYY-MM-DD') as tanggal_mulai,
@@ -88,7 +125,10 @@ export const handler = async (event) => {
           `;
         } else {
           allRecords = await sql`
-            SELECT a.*, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+            SELECT a.id, a.user_id, a.shift_id,
+                   TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                   a.jam_masuk, a.jam_pulang, a.status, a.jarak_meter, a.skor_wajah,
+                   a.lat, a.lng, a.is_simulated_gps, a.keterangan, a.created_at,
                    u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
             FROM absensi a
             JOIN users u ON a.user_id = u.id
@@ -107,7 +147,7 @@ export const handler = async (event) => {
           const s = inMemoryDB.shifts.find(sh => sh.id === a.shift_id);
           return {
             ...a,
-            tanggal: typeof a.tanggal === 'string' ? a.tanggal.slice(0, 10) : '',
+            tanggal: normalizeDateStr(a.tanggal),
             user_nama: u?.nama,
             user_nip: u?.nip,
             user_unit: u?.unit,
@@ -126,10 +166,10 @@ export const handler = async (event) => {
         }
       }
 
-      // Normalize tanggal strings
+      // Normalize tanggal strings cleanly
       allRecords = allRecords.map(r => ({
         ...r,
-        tanggal: typeof r.tanggal === 'string' ? r.tanggal.slice(0, 10) : '',
+        tanggal: normalizeDateStr(r.tanggal),
       }));
 
       // Apply filters to create filtered records
