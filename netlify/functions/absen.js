@@ -2,6 +2,17 @@ import { getDatabase, inMemoryDB } from './utils/db.js';
 import { verifyToken } from './utils/auth.js';
 import { calculateHaversineDistance } from './utils/geofence.js';
 
+function getJakartaNow() {
+  const now = new Date();
+  const wibTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return {
+    now,
+    todayStr: wibTime.toISOString().split('T')[0],
+    wibHour: wibTime.getUTCHours(),
+    wibMinute: wibTime.getUTCMinutes(),
+  };
+}
+
 export const handler = async (event) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -22,7 +33,7 @@ export const handler = async (event) => {
   const { isPostgres, sql } = getDatabase();
 
   try {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const { now, todayStr, wibHour, wibMinute } = getJakartaNow();
 
     // 1. GET STATUS ABSENSI HARI INI
     if (event.httpMethod === 'GET') {
@@ -32,10 +43,11 @@ export const handler = async (event) => {
 
       if (isPostgres) {
         const rows = await sql`
-          SELECT a.*, s.nama_shift, s.jam_masuk as shift_masuk, s.jam_pulang as shift_pulang 
+          SELECT a.*, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                 s.nama_shift, s.jam_masuk as shift_masuk, s.jam_pulang as shift_pulang 
           FROM absensi a
           LEFT JOIN shifts s ON a.shift_id = s.id
-          WHERE a.user_id = ${user.id} AND a.tanggal = ${todayStr}
+          WHERE a.user_id = ${user.id} AND a.tanggal = ${todayStr}::date
           ORDER BY a.id DESC LIMIT 1
         `;
         record = rows[0] || null;
@@ -185,34 +197,65 @@ export const handler = async (event) => {
         };
       }
 
-      // Cek Shift & Status Keterlambatan
+      // Cek Shift & Status Keterlambatan (menggunakan jam WIB Asia/Jakarta)
       let shiftObj = inMemoryDB.shifts.find(s => s.id === Number(shift_id)) || inMemoryDB.shifts[0];
-      const now = new Date();
-      const [shiftHour, shiftMin] = (shiftObj?.jam_masuk || '08:00').split(':').map(Number);
-      const shiftStartTime = new Date();
-      shiftStartTime.setHours(shiftHour, shiftMin, 0, 0);
+      if (isPostgres) {
+        const sRows = await sql`SELECT * FROM shifts WHERE id = ${Number(shift_id)} LIMIT 1`;
+        if (sRows[0]) shiftObj = sRows[0];
+      }
 
-      // Hitung toleransi
-      const lateThresholdTime = new Date(shiftStartTime.getTime() + lateTolerance * 60 * 1000);
-      const isLate = now > lateThresholdTime;
+      const [shiftHour, shiftMin] = String(shiftObj?.jam_masuk || '08:00').split(':').map(Number);
+      const nowMinutes = wibHour * 60 + wibMinute;
+      const shiftMinutes = shiftHour * 60 + shiftMin;
+      const diffMinutes = nowMinutes - shiftMinutes;
+      const isLate = diffMinutes > lateTolerance;
       const statusAbsen = isLate ? 'Telat' : 'Hadir';
+      const keteranganText = isLate ? `Terlambat ${diffMinutes} menit` : 'Tepat waktu';
 
       // Simpan data absensi
       let resultRecord = null;
       if (tipe === 'masuk') {
         if (isPostgres) {
-          const inserted = await sql`
-            INSERT INTO absensi (
-              user_id, shift_id, tanggal, jam_masuk, status, jarak_meter, skor_wajah, 
-              foto_masuk, lat, lng, is_simulated_gps, keterangan
-            ) VALUES (
-              ${user.id}, ${shift_id}, ${todayStr}, NOW(), ${statusAbsen}, ${distance}, 
-              ${skor_wajah}, ${foto_base64 || ''}, ${lat}, ${lng}, ${!!is_simulated_gps}, 
-              ${isLate ? `Terlambat ${Math.round((now - shiftStartTime) / 60000)} menit` : 'Tepat waktu'}
-            )
-            RETURNING *
+          const existingRows = await sql`
+            SELECT *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+            FROM absensi
+            WHERE user_id = ${user.id} AND tanggal = ${todayStr}::date
+            ORDER BY id DESC LIMIT 1
           `;
-          resultRecord = inserted[0];
+
+          if (existingRows[0] && existingRows[0].jam_masuk) {
+            resultRecord = existingRows[0];
+          } else if (existingRows[0]) {
+            const updated = await sql`
+              UPDATE absensi
+              SET shift_id = ${Number(shift_id)},
+                  jam_masuk = NOW(),
+                  status = ${statusAbsen},
+                  jarak_meter = ${distance},
+                  skor_wajah = ${skor_wajah},
+                  foto_masuk = ${foto_base64 || ''},
+                  lat = ${lat},
+                  lng = ${lng},
+                  is_simulated_gps = ${!!is_simulated_gps},
+                  keterangan = ${keteranganText}
+              WHERE id = ${existingRows[0].id}
+              RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+            `;
+            resultRecord = updated[0];
+          } else {
+            const inserted = await sql`
+              INSERT INTO absensi (
+                user_id, shift_id, tanggal, jam_masuk, status, jarak_meter, skor_wajah, 
+                foto_masuk, lat, lng, is_simulated_gps, keterangan
+              ) VALUES (
+                ${user.id}, ${Number(shift_id)}, ${todayStr}::date, NOW(), ${statusAbsen}, ${distance}, 
+                ${skor_wajah}, ${foto_base64 || ''}, ${lat}, ${lng}, ${!!is_simulated_gps}, 
+                ${keteranganText}
+              )
+              RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+            `;
+            resultRecord = inserted[0];
+          }
         } else {
           // Cari record hari ini atau buat baru
           let existing = inMemoryDB.absensi.find(a => a.user_id === user.id && a.tanggal === todayStr);
@@ -225,6 +268,7 @@ export const handler = async (event) => {
             existing.lat = lat;
             existing.lng = lng;
             existing.is_simulated_gps = !!is_simulated_gps;
+            existing.keterangan = keteranganText;
             resultRecord = existing;
           } else {
             resultRecord = {
@@ -242,7 +286,7 @@ export const handler = async (event) => {
               lat,
               lng,
               is_simulated_gps: !!is_simulated_gps,
-              keterangan: isLate ? `Terlambat ${Math.round((now - shiftStartTime) / 60000)} menit` : 'Tepat waktu',
+              keterangan: keteranganText,
               created_at: now.toISOString(),
             };
             inMemoryDB.absensi.push(resultRecord);
@@ -254,10 +298,24 @@ export const handler = async (event) => {
           const updated = await sql`
             UPDATE absensi 
             SET jam_pulang = NOW(), foto_pulang = ${foto_base64 || ''}
-            WHERE user_id = ${user.id} AND tanggal = ${todayStr}
-            RETURNING *
+            WHERE user_id = ${user.id} AND tanggal = ${todayStr}::date
+            RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
           `;
-          resultRecord = updated[0];
+          if (updated[0]) {
+            resultRecord = updated[0];
+          } else {
+            const inserted = await sql`
+              INSERT INTO absensi (
+                user_id, shift_id, tanggal, jam_masuk, jam_pulang, status, jarak_meter, skor_wajah,
+                foto_pulang, lat, lng, is_simulated_gps, keterangan
+              ) VALUES (
+                ${user.id}, ${Number(shift_id)}, ${todayStr}::date, NOW(), NOW(), 'Hadir', ${distance},
+                ${skor_wajah}, ${foto_base64 || ''}, ${lat}, ${lng}, ${!!is_simulated_gps}, 'Absen pulang tercatat'
+              )
+              RETURNING *, TO_CHAR(tanggal, 'YYYY-MM-DD') as tanggal
+            `;
+            resultRecord = inserted[0];
+          }
         } else {
           let existing = inMemoryDB.absensi.find(a => a.user_id === user.id && a.tanggal === todayStr);
           if (!existing) {

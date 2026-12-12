@@ -6,11 +6,10 @@ import {
   UserX,
   Clock,
   AlertTriangle,
-  TrendingUp,
-  Building2,
-  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
+import { formatJamWIB } from '../../utils/formatters';
 import {
   BarChart,
   Bar,
@@ -24,24 +23,27 @@ import {
 export const AdminDashboard: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState({
-    totalPegawai: 5,
-    sudahAbsen: 3,
-    belumAbsen: 2,
-    terlambat: 1,
+    totalPegawai: 0,
+    sudahAbsen: 0,
+    belumAbsen: 0,
+    terlambat: 0,
   });
+  const [weeklyData, setWeeklyData] = useState<
+    { day: string; rate: number; presentCount: number; isFriday: boolean }[]
+  >([
+    { day: 'Sen', rate: 0, presentCount: 0, isFriday: false },
+    { day: 'Sel', rate: 0, presentCount: 0, isFriday: false },
+    { day: 'Rab', rate: 0, presentCount: 0, isFriday: false },
+    { day: 'Kam', rate: 0, presentCount: 0, isFriday: false },
+    { day: 'Jum', rate: 0, presentCount: 0, isFriday: true },
+    { day: 'Sab', rate: 0, presentCount: 0, isFriday: false },
+    { day: 'Min', rate: 0, presentCount: 0, isFriday: false },
+  ]);
   const [latestAbsen, setLatestAbsen] = useState<any[]>([]);
   const [unitDiscipline, setUnitDiscipline] = useState<any[]>([]);
-
-  // Weekly Attendance Trend Data (Senin - Minggu), Jumat dibedakan warna
-  const weeklyData = [
-    { day: 'Sen', rate: 96, isFriday: false },
-    { day: 'Sel', rate: 92, isFriday: false },
-    { day: 'Rab', rate: 94, isFriday: false },
-    { day: 'Kam', rate: 90, isFriday: false },
-    { day: 'Jum', rate: 85, isFriday: true }, // Jumat dibedakan warna
-    { day: 'Sab', rate: 88, isFriday: false },
-    { day: 'Min', rate: 82, isFriday: false },
-  ];
+  const [lateToday, setLateToday] = useState<any[]>([]);
+  const [pendingIzin, setPendingIzin] = useState<any[]>([]);
+  const [unEnrolledCount, setUnEnrolledCount] = useState<number>(0);
 
   useEffect(() => {
     loadDashboardData();
@@ -51,22 +53,29 @@ export const AdminDashboard: React.FC = () => {
     setLoading(true);
     try {
       const res = await api.getLaporan();
-      if (res?.records) {
-        setLatestAbsen(res.records.slice(0, 5));
+      if (res?.dashboard) {
+        setMetrics({
+          totalPegawai: res.dashboard.totalPegawai ?? 0,
+          sudahAbsen: res.dashboard.sudahAbsen ?? 0,
+          belumAbsen: res.dashboard.belumAbsen ?? 0,
+          terlambat: res.dashboard.terlambat ?? 0,
+        });
+        setLatestAbsen(res.dashboard.latestToday || []);
+        if (res.dashboard.weeklyTrend && res.dashboard.weeklyTrend.length > 0) {
+          setWeeklyData(res.dashboard.weeklyTrend);
+        }
+        setLateToday(res.dashboard.lateToday || []);
+        setPendingIzin(res.dashboard.pendingIzin || []);
+        setUnEnrolledCount(res.dashboard.unEnrolledCount ?? 0);
+      } else {
+        setLatestAbsen(res?.records?.slice(0, 6) || []);
       }
+
       if (res?.rekapUnit) {
         setUnitDiscipline(res.rekapUnit);
       }
-      if (res?.summary) {
-        setMetrics({
-          totalPegawai: 5,
-          sudahAbsen: res.summary.hadir + res.summary.telat || 3,
-          belumAbsen: Math.max(0, 5 - (res.summary.hadir + res.summary.telat)),
-          terlambat: res.summary.telat || 1,
-        });
-      }
     } catch (e) {
-      console.error(e);
+      console.error('Load dashboard error:', e);
     } finally {
       setLoading(false);
     }
@@ -74,6 +83,18 @@ export const AdminDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={loadDashboardData}
+          disabled={loading}
+          className="h-[44px] px-4 rounded-full bg-white border border-[#BFE0F5] text-[#1479BD] text-xs font-bold inline-flex items-center gap-2 shadow-sm hover:bg-[#DCEDF8] transition active:scale-95 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          <span>Muat Ulang Data DB</span>
+        </button>
+      </div>
+
       {/* 4 Kartu Angka: Kartu radius 22px padding 20px; angka metrik 36-40px weight 800 */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
         {/* Total Pegawai */}
@@ -88,7 +109,7 @@ export const AdminDashboard: React.FC = () => {
             {metrics.totalPegawai}
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-2 block">
-            Staf medis & non-medis aktif
+            Staf medis & operasional aktif
           </span>
         </div>
 
@@ -104,7 +125,7 @@ export const AdminDashboard: React.FC = () => {
             {metrics.sudahAbsen}
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-2 block">
-            Hari ini shift pagi & reguler
+            Pegawai tercatat masuk hari ini
           </span>
         </div>
 
@@ -120,7 +141,7 @@ export const AdminDashboard: React.FC = () => {
             {metrics.belumAbsen}
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-2 block">
-            Menunggu jadwal shift siang/malam
+            Belum pindai masuk hari ini
           </span>
         </div>
 
@@ -136,7 +157,7 @@ export const AdminDashboard: React.FC = () => {
             {metrics.terlambat}
           </div>
           <span className="text-[11px] font-semibold text-[#D14343] mt-2 block">
-            Melewati toleransi 15 menit
+            Melewati toleransi hari ini
           </span>
         </div>
       </div>
@@ -149,7 +170,7 @@ export const AdminDashboard: React.FC = () => {
             <div>
               <h3 className="text-base font-extrabold text-[#0F2E4C]">Tren Kehadiran Minggu Ini</h3>
               <p className="text-xs text-[#2F6A94]">
-                Tingkat kehadiran staf per hari (kolom berwarna amber menandai hari Jumat)
+                Persentase kehadiran staf aktif per hari berdasarkan data database (kolom amber menandai hari Jumat)
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs font-bold text-[#2F6A94]">
@@ -166,9 +187,12 @@ export const AdminDashboard: React.FC = () => {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <XAxis dataKey="day" tick={{ fill: '#0F2E4C', fontSize: 12, fontWeight: 700 }} />
-                <YAxis domain={[50, 100]} tick={{ fill: '#2F6A94', fontSize: 11 }} />
+                <YAxis domain={[0, 100]} tick={{ fill: '#2F6A94', fontSize: 11 }} />
                 <Tooltip
-                  formatter={(val: any) => [`${val}%`, 'Kehadiran']}
+                  formatter={(val: any, _name: any, props: any) => [
+                    `${val}% (${props?.payload?.presentCount ?? 0} pegawai)`,
+                    'Kehadiran',
+                  ]}
                   contentStyle={{
                     backgroundColor: '#FFFFFF',
                     borderRadius: '12px',
@@ -189,7 +213,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* Panel "Perlu Perhatian" */}
+        {/* Panel "Perlu Perhatian" (Data Asli DB) */}
         <div className="bg-white rounded-[22px] p-[20px] shadow-sm border border-[#BFE0F5] flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -197,103 +221,121 @@ export const AdminDashboard: React.FC = () => {
               <h3 className="text-base font-extrabold text-[#0F2E4C]">Perlu Perhatian</h3>
             </div>
             <p className="text-xs text-[#2F6A94] mb-4">
-              Pemberitahuan anomali kehadiran & verifikasi medis
+              Pemberitahuan keterlambatan, izin menunggu, & kelengkapan wajah dari database
             </p>
 
             <div className="space-y-3">
-              <div className="p-3 rounded-[14px] bg-red-50 border border-red-200">
-                <span className="text-xs font-bold text-[#D14343] block">
-                  Ns. Ratna Wulandari, S.Kep
-                </span>
-                <span className="text-[11px] text-[#0F2E4C] mt-0.5 block">
-                  Terlambat 22 menit pada Shift Pagi (UGD)
-                </span>
-              </div>
+              {lateToday.map(item => (
+                <div key={`late-${item.id}`} className="p-3 rounded-[14px] bg-red-50 border border-red-200">
+                  <span className="text-xs font-bold text-[#D14343] block">
+                    {item.user_nama || 'Pegawai'}
+                  </span>
+                  <span className="text-[11px] text-[#0F2E4C] mt-0.5 block">
+                    {item.keterangan || 'Terlambat'} · {item.user_unit || '-'} ({formatJamWIB(item.jam_masuk)})
+                  </span>
+                </div>
+              ))}
 
-              <div className="p-3 rounded-[14px] bg-[#DCEDF8] border border-[#BFE0F5]">
-                <span className="text-xs font-bold text-[#1479BD] block">
-                  Budi Santoso, S.Farm, Apt
-                </span>
-                <span className="text-[11px] text-[#0F2E4C] mt-0.5 block">
-                  Mengajukan Izin Sakit (Surat dokter terlampir)
-                </span>
-              </div>
+              {pendingIzin.map(izin => (
+                <div key={`izin-${izin.id}`} className="p-3 rounded-[14px] bg-[#DCEDF8] border border-[#BFE0F5]">
+                  <span className="text-xs font-bold text-[#1479BD] block">
+                    {izin.user_nama || 'Pegawai'} · {izin.jenis}
+                  </span>
+                  <span className="text-[11px] text-[#0F2E4C] mt-0.5 block">
+                    Menunggu persetujuan ({izin.tanggal_mulai} s.d {izin.tanggal_selesai})
+                  </span>
+                </div>
+              ))}
 
-              <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200">
-                <span className="text-xs font-bold text-[#0F2E4C] block">
-                  Pemberitahuan Pendaftaran Wajah
-                </span>
-                <span className="text-[11px] text-[#2F6A94] mt-0.5 block">
-                  Pastikan pegawai baru telah mendaftarkan template biometrik wajah di menu Profil
-                </span>
-              </div>
+              {unEnrolledCount > 0 && (
+                <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200">
+                  <span className="text-xs font-bold text-[#0F2E4C] block">
+                    {unEnrolledCount} Pegawai Belum Enrol Wajah
+                  </span>
+                  <span className="text-[11px] text-[#2F6A94] mt-0.5 block">
+                    Ingatkan pegawai aktif untuk mendaftarkan data wajah di menu Profil
+                  </span>
+                </div>
+              )}
+
+              {lateToday.length === 0 && pendingIzin.length === 0 && unEnrolledCount === 0 && (
+                <div className="p-4 rounded-[14px] bg-[#DCEDF8]/50 border border-[#BFE0F5] text-center">
+                  <span className="text-xs font-semibold text-[#2F6A94]">
+                    Tidak ada keterlambatan, pengajuan izin tertunda, maupun anomali hari ini.
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
           <div className="mt-4 pt-3 border-t border-[#DCEDF8] text-[11px] text-[#2F6A94] font-semibold text-center">
-            Pusat Notifikasi Keselamatan Staf Medis
+            Pusat Notifikasi Real-Time Database
           </div>
         </div>
       </div>
 
       {/* Row 3: Absen Terbaru & Kedisiplinan Per Unit */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Daftar "Absen Terbaru" */}
+        {/* Daftar "Absen Terbaru Hari Ini" */}
         <div className="bg-white rounded-[22px] p-[20px] shadow-sm border border-[#BFE0F5]">
           <h3 className="text-base font-extrabold text-[#0F2E4C] mb-1">Absen Terbaru Hari Ini</h3>
-          <p className="text-xs text-[#2F6A94] mb-4">Aktivitas pindai masuk terverifikasi</p>
+          <p className="text-xs text-[#2F6A94] mb-4">Aktivitas pindai masuk & status hari ini dari database</p>
 
-          <div className="divide-y divide-[#DCEDF8]">
-            {latestAbsen.map((item, idx) => (
-              <div key={item.id || idx} className="py-3 flex items-center justify-between first:pt-0 last:pb-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-[12px] bg-[#1479BD] text-white font-extrabold text-xs flex items-center justify-center">
-                    {(item.user_nama || 'SM').slice(0, 2).toUpperCase()}
+          {latestAbsen.length === 0 ? (
+            <div className="py-8 text-center text-xs font-semibold text-[#2F6A94] bg-[#DCEDF8]/40 rounded-[16px]">
+              Belum ada aktivitas absensi atau izin tercatat hari ini.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#DCEDF8]">
+              {latestAbsen.map((item, idx) => (
+                <div key={item.id || idx} className="py-3 flex items-center justify-between first:pt-0 last:pb-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-[12px] bg-[#1479BD] text-white font-extrabold text-xs flex items-center justify-center">
+                      {(item.user_nama || 'PG').slice(0, 2).toUpperCase()}
+                    </div>
+                    <div>
+                      <span className="text-xs font-extrabold text-[#0F2E4C] block">
+                        {item.user_nama || 'Pegawai'}
+                      </span>
+                      <span className="text-[11px] text-[#2F6A94] font-medium block">
+                        {item.user_unit || '-'} · {item.jam_masuk ? `Pukul ${formatJamWIB(item.jam_masuk)} WIB` : (item.keterangan || 'Status disetujui')}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-xs font-extrabold text-[#0F2E4C] block">
-                      {item.user_nama || 'dr. Andika Pratama, Sp.PD'}
-                    </span>
-                    <span className="text-[11px] text-[#2F6A94] font-medium block">
-                      {item.user_unit || 'Poli Penyakit Dalam'} · Pukul {item.jam_masuk?.slice(0, 5) || '07:48'}
-                    </span>
-                  </div>
+                  <StatusBadge status={item.status || 'Hadir'} size="sm" />
                 </div>
-                <StatusBadge status={item.status || 'Hadir'} size="sm" />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Kedisiplinan Per Unit (Bar Horizontal) */}
+        {/* Kedisiplinan Per Unit (Bar Horizontal Real DB) */}
         <div className="bg-white rounded-[22px] p-[20px] shadow-sm border border-[#BFE0F5]">
           <h3 className="text-base font-extrabold text-[#0F2E4C] mb-1">Kedisiplinan Per Unit</h3>
-          <p className="text-xs text-[#2F6A94] mb-4">Persentase ketepatan waktu berdasarkan instalasi medis</p>
+          <p className="text-xs text-[#2F6A94] mb-4">Persentase ketepatan waktu berdasarkan data absensi per unit</p>
 
-          <div className="space-y-4">
-            {(unitDiscipline.length > 0 ? unitDiscipline : [
-              { unit: 'Instalasi Gawat Darurat (UGD/IGD)', pct: 96 },
-              { unit: 'Instalasi Rawat Inap', pct: 95 },
-              { unit: 'Poli Penyakit Dalam', pct: 98 },
-              { unit: 'Instalasi Farmasi', pct: 92 },
-              { unit: 'Keamanan (Satpam / Security)', pct: 100 },
-              { unit: 'Driver & Ambulans', pct: 94 },
-              { unit: 'Manajemen SDM', pct: 100 },
-            ]).map(u => (
-              <div key={u.unit}>
-                <div className="flex items-center justify-between text-xs font-bold mb-1">
-                  <span className="text-[#0F2E4C]">{u.unit}</span>
-                  <span className="text-[#1479BD] tabular-nums">{u.pct}%</span>
+          {unitDiscipline.length === 0 ? (
+            <div className="py-8 text-center text-xs font-semibold text-[#2F6A94] bg-[#DCEDF8]/40 rounded-[16px]">
+              Belum ada unit pegawai terdaftar di database.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {unitDiscipline.map(u => (
+                <div key={u.unit}>
+                  <div className="flex items-center justify-between text-xs font-bold mb-1">
+                    <span className="text-[#0F2E4C]">{u.unit} ({u.total} staf)</span>
+                    <span className="text-[#1479BD] tabular-nums">{u.pct ?? u.persentase ?? 0}%</span>
+                  </div>
+                  <div className="w-full h-3 rounded-full bg-[#DCEDF8] overflow-hidden">
+                    <div
+                      className="h-full bg-[#1479BD] rounded-full transition-all duration-500"
+                      style={{ width: `${u.pct ?? u.persentase ?? 0}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full h-3 rounded-full bg-[#DCEDF8] overflow-hidden">
-                  <div
-                    className="h-full bg-[#1479BD] rounded-full transition-all duration-500"
-                    style={{ width: `${u.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

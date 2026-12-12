@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { RefreshCw, MapPin, Check, Fingerprint, AlertCircle, Clock, ChevronRight, X, Sparkles } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
+import { formatJamWIB, getCurrentMonthWIB } from '../../utils/formatters';
 
 interface Props {
   onGoToAbsen: (type: 'masuk' | 'pulang') => void;
@@ -14,6 +15,10 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
   const { user } = useAuth();
   const [time, setTime] = useState(new Date());
   const [todayRecord, setTodayRecord] = useState<any>(null);
+  const [monthlySummary, setMonthlySummary] = useState({
+    hadir: 0,
+    telat: 0,
+  });
   const [currentShift, setCurrentShift] = useState({
     id: 1,
     nama: 'Shift Pagi',
@@ -46,9 +51,22 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
   const loadData = async () => {
     setLoading(true);
     try {
-      const res = await api.getStatusHariIni();
-      if (res?.record) {
-        setTodayRecord(res.record);
+      const [statusRes, laporanRes] = await Promise.all([
+        api.getStatusHariIni(),
+        api.getLaporan({ month: getCurrentMonthWIB() }),
+      ]);
+      if (statusRes?.record) {
+        setTodayRecord(statusRes.record);
+      } else {
+        setTodayRecord(null);
+      }
+      if (laporanRes?.summary) {
+        setMonthlySummary({
+          hadir: laporanRes.summary.hadir ?? 0,
+          telat: laporanRes.summary.telat ?? 0,
+        });
+      } else {
+        setMonthlySummary({ hadir: 0, telat: 0 });
       }
     } catch (e) {
       console.error('Load status error:', e);
@@ -67,12 +85,13 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
         { timeout: 5000 }
       );
     }
-  }, []);
+  }, [user?.id]);
 
   // Terima pembaruan rekam kehadiran dari CameraScreen langsung tanpa perlu refresh manual
   useEffect(() => {
     if (lastRecordUpdate) {
       setTodayRecord(lastRecordUpdate);
+      loadData();
       const isPulang = !!lastRecordUpdate.jam_pulang;
       setToastMessage(isPulang ? 'Absen pulang berhasil dicatat.' : 'Absen masuk berhasil dicatat.');
       const t = setTimeout(() => setToastMessage(null), 3500);
@@ -116,6 +135,8 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
     const targetType = hasCheckedIn && !hasCheckedOut ? 'pulang' : 'masuk';
     onGoToAbsen(targetType);
   };
+
+  const [shiftStartStr, shiftEndStr] = currentShift.jam.split('-');
 
   return (
     <div className="flex flex-col gap-[12px] relative pb-6">
@@ -234,14 +255,10 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
             {hasCheckedIn && <StatusBadge status={todayRecord?.status || 'Hadir'} size="sm" />}
           </div>
           <div className="text-[26px] font-extrabold text-[#0F2E4C] tabular-nums mt-1">
-            {todayRecord?.jam_masuk
-              ? (todayRecord.jam_masuk.includes('T')
-                  ? new Date(todayRecord.jam_masuk).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-                  : todayRecord.jam_masuk.slice(0, 5))
-              : '--:--'}
+            {formatJamWIB(todayRecord?.jam_masuk)}
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-0.5 block">
-            {hasCheckedIn ? 'Hadir · Terverifikasi' : 'Jadwal: 08.00 WIB'}
+            {hasCheckedIn ? 'Hadir · Terverifikasi' : `Jadwal: ${shiftStartStr} WIB`}
           </span>
         </div>
 
@@ -254,19 +271,15 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
             {hasCheckedOut && <StatusBadge status="Hadir" size="sm" />}
           </div>
           <div className="text-[26px] font-extrabold text-[#0F2E4C] tabular-nums mt-1">
-            {todayRecord?.jam_pulang
-              ? (todayRecord.jam_pulang.includes('T')
-                  ? new Date(todayRecord.jam_pulang).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-                  : todayRecord.jam_pulang.slice(0, 5))
-              : '--:--'}
+            {formatJamWIB(todayRecord?.jam_pulang)}
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-0.5 block">
-            {hasCheckedOut ? 'Selesai bertugas' : (hasCheckedIn ? 'Siap absen pulang' : 'Jadwal: 14.00 WIB')}
+            {hasCheckedOut ? 'Selesai bertugas' : (hasCheckedIn ? 'Siap absen pulang' : `Jadwal: ${shiftEndStr} WIB`)}
           </span>
         </div>
       </div>
 
-      {/* Kartu Biru Muda Ringkasan Bulan Ini */}
+      {/* Kartu Biru Muda Ringkasan Bulan Ini (Data Asli DB) */}
       <div className="bg-[#BFE0F5] rounded-[22px] p-4 shadow-sm flex items-center justify-between border border-[#1479BD]/20">
         <div>
           <span className="text-[12px] font-bold text-[#0F2E4C] uppercase tracking-wider block">
@@ -275,18 +288,18 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
           <div className="flex items-center gap-3 mt-1.5">
             <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F2E4C]">
               <span className="w-2.5 h-2.5 rounded-full bg-[#1479BD]" />
-              Hadir: {todayRecord?.jam_masuk ? '23 hari' : '22 hari'}
+              Hadir: {monthlySummary.hadir} hari
             </span>
             <span className="inline-flex items-center gap-1 text-xs font-bold text-[#D14343]">
               <span className="w-2.5 h-2.5 rounded-full bg-[#D14343]" />
-              Telat: 1 hari
+              Telat: {monthlySummary.telat} hari
             </span>
           </div>
         </div>
         <button
           type="button"
           onClick={onGoToRiwayat}
-          className="text-[12px] font-bold text-[#1479BD] hover:underline flex items-center gap-0.5"
+          className="text-[12px] font-bold text-[#1479BD] hover:underline flex items-center gap-0.5 min-h-[44px]"
         >
           Riwayat
           <ChevronRight className="w-4 h-4" />
@@ -355,6 +368,7 @@ export const HomeScreen: React.FC<Props> = ({ onGoToAbsen, onGoToRiwayat, lastRe
               <button
                 type="button"
                 onClick={() => setShowShiftSheet(false)}
+                aria-label="Tutup pilihan shift"
                 className="w-8 h-8 rounded-full bg-[#DCEDF8] text-[#0F2E4C] flex items-center justify-center"
               >
                 <X className="w-5 h-5" />

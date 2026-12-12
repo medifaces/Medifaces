@@ -11,9 +11,9 @@ export const AdminLive: React.FC = () => {
     logs: any[];
     rejectionReasons: any[];
   }>({
-    totalScans: 4,
-    successCount: 2,
-    rejectedCount: 2,
+    totalScans: 0,
+    successCount: 0,
+    rejectedCount: 0,
     logs: [],
     rejectionReasons: [],
   });

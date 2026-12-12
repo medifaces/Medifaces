@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { Download, FileText, Printer, Calendar, BarChart3 } from 'lucide-react';
+import { Download, Printer, Calendar } from 'lucide-react';
 import { HOSPITAL_UNIT_CATEGORIES } from '../../constants/hospitalData';
+import { formatJamWIB, getMonthOptions } from '../../utils/formatters';
 
 export const AdminLaporan: React.FC = () => {
   const [data, setData] = useState<{
@@ -10,27 +11,30 @@ export const AdminLaporan: React.FC = () => {
     records: any[];
   }>({
     summary: {
-      hadir_pct: 92,
-      telat_pct: 4,
-      sakit_pct: 2,
-      izin_pct: 2,
+      hadir_pct: 0,
+      telat_pct: 0,
+      sakit_pct: 0,
+      izin_pct: 0,
     },
     rekapUnit: [],
     records: [],
   });
   const [unitFilter, setUnitFilter] = useState('Semua Unit');
+  const [monthFilter, setMonthFilter] = useState('all');
+
+  const monthOptions = getMonthOptions(new Date().getFullYear());
 
   useEffect(() => {
-    api.getLaporan({ unit: unitFilter }).then(res => {
+    api.getLaporan({ unit: unitFilter, month: monthFilter }).then(res => {
       if (res) setData(res);
     });
-  }, [unitFilter]);
+  }, [unitFilter, monthFilter]);
 
   // Ekspor Excel (CSV formatted download)
   const handleExportCSV = () => {
-    const headers = ['No,NIP,Nama,Unit,Tanggal,Jam Masuk,Jam Pulang,Status,Jarak (m),Akurasi Wajah (%)'];
+    const headers = ['No,NIP,Nama,Unit,Tanggal,Jam Masuk,Jam Pulang,Status,Jarak (m),Skor Wajah (%)'];
     const rows = (data.records || []).map((r, i) =>
-      `${i + 1},"${r.user_nip || ''}","${r.user_nama || ''}","${r.user_unit || ''}","${r.tanggal || ''}","${r.jam_masuk?.slice(0, 5) || ''}","${r.jam_pulang?.slice(0, 5) || ''}","${r.status || ''}",${r.jarak_meter || 0},${r.skor_wajah || 0}`
+      `${i + 1},"${r.user_nip || ''}","${r.user_nama || ''}","${r.user_unit || ''}","${r.tanggal || ''}","${formatJamWIB(r.jam_masuk)}","${formatJamWIB(r.jam_pulang)}","${r.status || ''}",${r.jarak_meter || 0},${r.skor_wajah || 0}`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -50,9 +54,22 @@ export const AdminLaporan: React.FC = () => {
     <div className="space-y-6">
       {/* Action Header: Filter, Ekspor Excel & PDF */}
       <div className="bg-white rounded-[22px] p-[20px] shadow-sm border border-[#BFE0F5] flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <Calendar className="w-5 h-5 text-[#1479BD]" />
-          <span className="text-xs font-bold text-[#0F2E4C]">Filter Periode:</span>
+          <span className="text-xs font-bold text-[#0F2E4C]">Filter:</span>
+          <select
+            value={monthFilter}
+            onChange={e => setMonthFilter(e.target.value)}
+            className="h-[42px] px-3.5 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
+          >
+            <option value="all">Semua Bulan</option>
+            {monthOptions.map(opt => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
           <select
             value={unitFilter}
             onChange={e => setUnitFilter(e.target.value)}
@@ -101,10 +118,10 @@ export const AdminLaporan: React.FC = () => {
             Tingkat Kehadiran
           </span>
           <div className="text-[38px] font-extrabold text-[#1479BD] leading-none mt-2 tabular-nums">
-            {data.summary?.hadir_pct || 92}%
+            {data.summary?.hadir_pct ?? 0}%
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-1.5 block">
-            Staf hadir tepat waktu
+            {data.summary?.hadir ?? 0} catatan hadir tepat waktu
           </span>
         </div>
 
@@ -114,10 +131,10 @@ export const AdminLaporan: React.FC = () => {
             Tingkat Keterlambatan
           </span>
           <div className="text-[38px] font-extrabold text-[#D14343] leading-none mt-2 tabular-nums">
-            {data.summary?.telat_pct || 4}%
+            {data.summary?.telat_pct ?? 0}%
           </div>
           <span className="text-[11px] font-semibold text-[#D14343] mt-1.5 block">
-            Melebihi toleransi shift
+            {data.summary?.telat ?? 0} catatan melebihi toleransi
           </span>
         </div>
 
@@ -127,10 +144,10 @@ export const AdminLaporan: React.FC = () => {
             Izin Sakit Medis
           </span>
           <div className="text-[38px] font-extrabold text-[#F2A65A] leading-none mt-2 tabular-nums">
-            {data.summary?.sakit_pct || 2}%
+            {data.summary?.sakit_pct ?? 0}%
           </div>
           <span className="text-[11px] font-semibold text-[#0F2E4C] mt-1.5 block">
-            Disertai surat dokter
+            {data.summary?.sakit ?? 0} hari sakit disetujui
           </span>
         </div>
 
@@ -140,21 +157,21 @@ export const AdminLaporan: React.FC = () => {
             Izin & Cuti Resmi
           </span>
           <div className="text-[38px] font-extrabold text-[#2F6A94] leading-none mt-2 tabular-nums">
-            {data.summary?.izin_pct || 2}%
+            {data.summary?.izin_pct ?? 0}%
           </div>
           <span className="text-[11px] font-semibold text-[#2F6A94] mt-1.5 block">
-            Disetujui oleh MSDM
+            {data.summary?.izin ?? 0} hari izin disetujui
           </span>
         </div>
       </div>
 
-      {/* Tabel Rekap Per Unit dengan Bar Kehadiran */}
+      {/* Tabel Rekap Per Unit dengan Bar Kehadiran (Data Asli DB) */}
       <div className="bg-white rounded-[22px] p-[20px] shadow-sm border border-[#BFE0F5]">
         <h3 className="text-base font-extrabold text-[#0F2E4C] mb-1">
           Rekapitulasi Kehadiran Per Unit Pelayanan
         </h3>
         <p className="text-xs text-[#2F6A94] mb-4">
-          Performa disiplin dan kepatuhan shift kerja rumah sakit
+          Performa disiplin dan kepatuhan shift kerja rumah sakit berdasarkan database
         </p>
 
         <div className="overflow-x-auto">
@@ -165,37 +182,42 @@ export const AdminLaporan: React.FC = () => {
                 <th className="py-3 px-3 text-center">Total Staf</th>
                 <th className="py-3 px-3 text-center">Hadir</th>
                 <th className="py-3 px-3 text-center">Telat</th>
-                <th className="py-3 px-4 rounded-r-[14px] min-w-[200px]">Persentase Kehadiran</th>
+                <th className="py-3 px-4 rounded-r-[14px] min-w-[200px]">Persentase Ketepatan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DCEDF8]">
-              {[
-                { unit: 'Instalasi Gawat Darurat (UGD)', total: 12, hadir: 11, telat: 1, pct: 92 },
-                { unit: 'Instalasi Rawat Inap', total: 18, hadir: 17, telat: 1, pct: 94 },
-                { unit: 'Poli Penyakit Dalam', total: 8, hadir: 8, telat: 0, pct: 100 },
-                { unit: 'Instalasi Farmasi', total: 6, hadir: 5, telat: 1, pct: 83 },
-                { unit: 'Manajemen SDM & Rektorat Vokasi UI', total: 4, hadir: 4, telat: 0, pct: 100 },
-              ].map(u => (
-                <tr key={u.unit} className="hover:bg-[#DCEDF8]/30 transition">
-                  <td className="py-3 px-4 font-extrabold text-[#0F2E4C]">{u.unit}</td>
-                  <td className="py-3 px-3 text-center font-bold text-[#2F6A94]">{u.total}</td>
-                  <td className="py-3 px-3 text-center font-extrabold text-[#1479BD]">{u.hadir}</td>
-                  <td className="py-3 px-3 text-center font-extrabold text-[#D14343]">{u.telat}</td>
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-3 rounded-full bg-[#DCEDF8] overflow-hidden">
-                        <div
-                          className="h-full bg-[#1479BD] rounded-full"
-                          style={{ width: `${u.pct}%` }}
-                        />
-                      </div>
-                      <span className="font-extrabold text-[#0F2E4C] tabular-nums text-xs min-w-[36px]">
-                        {u.pct}%
-                      </span>
-                    </div>
+              {(data.rekapUnit || []).length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-xs text-[#2F6A94] font-semibold">
+                    Belum ada data rekapitulasi unit untuk filter yang dipilih.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                data.rekapUnit.map(u => {
+                  const pct = u.pct ?? u.persentase ?? 0;
+                  return (
+                    <tr key={u.unit} className="hover:bg-[#DCEDF8]/30 transition">
+                      <td className="py-3 px-4 font-extrabold text-[#0F2E4C]">{u.unit}</td>
+                      <td className="py-3 px-3 text-center font-bold text-[#2F6A94]">{u.total}</td>
+                      <td className="py-3 px-3 text-center font-extrabold text-[#1479BD]">{u.hadir}</td>
+                      <td className="py-3 px-3 text-center font-extrabold text-[#D14343]">{u.telat}</td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 h-3 rounded-full bg-[#DCEDF8] overflow-hidden">
+                            <div
+                              className="h-full bg-[#1479BD] rounded-full"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="font-extrabold text-[#0F2E4C] tabular-nums text-xs min-w-[36px]">
+                            {pct}%
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

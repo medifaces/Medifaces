@@ -257,7 +257,7 @@ export const AdminPegawai: React.FC = () => {
                     {/* Status */}
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2">
-                        <StatusBadge status={staf.is_active ? 'Hadir' : 'Absen'} label={staf.is_active ? 'Aktif' : 'Non-aktif'} size="sm" />
+                        <StatusBadge status={staf.is_active ? 'Aktif' : 'Nonaktif'} size="sm" />
                         {staf.must_change_password && (
                           <span className="text-[10px] bg-[#F2A65A]/20 text-[#0F2E4C] font-bold px-2 py-0.5 rounded-full" title="Wajib ganti password pada login berikutnya">
                             Perlu Reset Sandi

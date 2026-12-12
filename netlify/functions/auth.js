@@ -76,6 +76,137 @@ export const handler = async (event) => {
     if (event.httpMethod === 'POST') {
       const { action } = body;
 
+      // ── ACTION: REGISTER (Pendaftaran Mandiri Pegawai, wajib ganti sandi = false) ──
+      if (action === 'register') {
+        const clientIp = (event.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+                         event.headers['client-ip'] ||
+                         event.headers['x-real-ip'] ||
+                         '127.0.0.1';
+
+        const rateCheck = checkRateLimit(clientIp);
+        if (!rateCheck.allowed) {
+          return {
+            statusCode: 429,
+            headers,
+            body: JSON.stringify({ error: 'Terlalu banyak percobaan pendaftaran. Silakan tunggu 15 menit demi keamanan.' }),
+          };
+        }
+
+        const { nama, nip, email, unit, jabatan, password } = body;
+
+        if (!nama || !nama.trim()) {
+          return { statusCode: 400, headers, body: JSON.stringify({ error: 'Nama lengkap wajib diisi.' }) };
+        }
+        if (!nip || !nip.trim()) {
+          return { statusCode: 400, headers, body: JSON.stringify({ error: 'NIP pegawai wajib diisi.' }) };
+        }
+        if (!email || !email.trim()) {
+          return { statusCode: 400, headers, body: JSON.stringify({ error: 'Email wajib diisi.' }) };
+        }
+
+        const cleanEmail = email.trim().toLowerCase();
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(cleanEmail)) {
+          return { statusCode: 400, headers, body: JSON.stringify({ error: 'Format email tidak valid.' }) };
+        }
+        if (cleanEmail === 'sdm@vokasi.ui.ac.id') {
+          return { statusCode: 400, headers, body: JSON.stringify({ error: 'Email tersebut tidak tersedia untuk pendaftaran pegawai.' }) };
+        }
+
+        if (!password || password.length < 8) {
+          return { statusCode: 400, headers, body: JSON.stringify({ error: 'Kata sandi minimal 8 karakter.' }) };
+        }
+
+        const cleanNip = nip.trim();
+        const cleanNama = nama.trim();
+        const cleanUnit = (unit && unit.trim()) || 'Rawat Inap';
+        const cleanJabatan = (jabatan && jabatan.trim()) || 'Perawat Pelaksana';
+
+        if (isPostgres) {
+          const emailCheck = await sql`SELECT id FROM users WHERE LOWER(email) = ${cleanEmail}`;
+          if (emailCheck.length > 0) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'Email sudah terdaftar. Silakan masuk dengan akun Anda.' }) };
+          }
+          const nipCheck = await sql`SELECT id FROM users WHERE LOWER(nip) = ${cleanNip.toLowerCase()}`;
+          if (nipCheck.length > 0) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'NIP sudah terdaftar pada akun lain. Periksa kembali NIP Anda.' }) };
+          }
+        } else {
+          if (inMemoryDB.users.some(u => u.email.toLowerCase() === cleanEmail)) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'Email sudah terdaftar. Silakan masuk dengan akun Anda.' }) };
+          }
+          if (inMemoryDB.users.some(u => u.nip.toLowerCase() === cleanNip.toLowerCase())) {
+            return { statusCode: 400, headers, body: JSON.stringify({ error: 'NIP sudah terdaftar pada akun lain. Periksa kembali NIP Anda.' }) };
+          }
+        }
+
+        const passwordHash = await hashPassword(password);
+        let newUser = null;
+
+        if (isPostgres) {
+          const inserted = await sql`
+            INSERT INTO users (
+              nip, nama, email, password_hash, role, jabatan, unit, lokasi_penempatan, jam_kerja,
+              is_active, must_change_password, is_auto_registered, is_profile_completed
+            ) VALUES (
+              ${cleanNip}, ${cleanNama}, ${cleanEmail}, ${passwordHash}, 'karyawan', ${cleanJabatan}, ${cleanUnit},
+              'Fakultas Vokasi UI', '08.00 - 14.00 WIB', TRUE, FALSE, FALSE, TRUE
+            )
+            RETURNING id, nip, nama, email, no_hp, role, jabatan, unit, lokasi_penempatan, jam_kerja, foto_url, face_descriptor, is_active, must_change_password, is_auto_registered, is_profile_completed, created_at
+          `;
+          newUser = inserted[0];
+
+          await sql`
+            INSERT INTO audit_log (user_id, action, status, alasan)
+            VALUES (${newUser.id}, 'Pendaftaran Mandiri Pegawai', 'SUCCESS', ${'Pegawai ' + cleanNama + ' (NIP: ' + cleanNip + ', Unit: ' + cleanUnit + ') mendaftarkan akun mandiri.'})
+          `;
+        } else {
+          newUser = {
+            id: inMemoryDB.users.length + 1,
+            nip: cleanNip,
+            nama: cleanNama,
+            email: cleanEmail,
+            password_hash: passwordHash,
+            role: 'karyawan',
+            jabatan: cleanJabatan,
+            unit: cleanUnit,
+            lokasi_penempatan: 'Fakultas Vokasi UI',
+            jam_kerja: '08.00 - 14.00 WIB',
+            foto_url: '',
+            face_descriptor: null,
+            face_photo_ref: null,
+            is_active: true,
+            must_change_password: false,
+            is_auto_registered: false,
+            is_profile_completed: true,
+            created_at: new Date().toISOString(),
+          };
+          inMemoryDB.users.push(newUser);
+        }
+
+        const token = signToken({
+          id: newUser.id,
+          email: newUser.email,
+          nip: newUser.nip,
+          role: 'karyawan',
+          nama: newUser.nama,
+        });
+
+        const { password_hash: _ph, ...safeNewUser } = newUser;
+        return {
+          statusCode: 201,
+          headers,
+          body: JSON.stringify({
+            success: true,
+            message: 'Pendaftaran berhasil! Anda dapat langsung masuk menggunakan email dan kata sandi Anda.',
+            token,
+            user: safeNewUser,
+            must_change_password: false,
+            is_profile_completed: true,
+          }),
+        };
+      }
+
       // ── ACTION: COMPLETE PROFILE (Layar "Lengkapi profil" auto-daftar) ──
       if (action === 'complete_profile') {
         const decoded = verifyToken(authHeader);

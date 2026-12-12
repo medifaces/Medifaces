@@ -1,6 +1,32 @@
 import { getDatabase, inMemoryDB } from './utils/db.js';
 import { verifyToken } from './utils/auth.js';
 
+function getJakartaTodayStr() {
+  const now = new Date();
+  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().split('T')[0];
+}
+
+function getCurrentWeekDaysWIB() {
+  const now = new Date();
+  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const dayOfWeek = wib.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(wib);
+  monday.setUTCDate(wib.getUTCDate() + diffToMonday);
+
+  const labels = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  return labels.map((label, idx) => {
+    const d = new Date(monday);
+    d.setUTCDate(monday.getUTCDate() + idx);
+    return {
+      day: label,
+      dateStr: d.toISOString().split('T')[0],
+      isFriday: idx === 4,
+    };
+  });
+}
+
 export const handler = async (event) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -26,23 +52,44 @@ export const handler = async (event) => {
     const statusFilter = params.status || '';
     const startDate = params.start_date || '';
     const endDate = params.end_date || '';
+    const monthFilter = params.month || ''; // 'YYYY-MM' atau 'all'
 
-    // 1. GET RIWAYAT & LAPORAN
+    // 1. GET RIWAYAT & LAPORAN & DASHBOARD
     if (event.httpMethod === 'GET') {
-      let records = [];
+      let allRecords = [];
+      let allStaff = [];
+      let pendingIzin = [];
 
       if (isPostgres) {
         if (user.role === 'sdm') {
-          records = await sql`
-            SELECT a.*, u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
+          allRecords = await sql`
+            SELECT a.*, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                   u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
             FROM absensi a
             JOIN users u ON a.user_id = u.id
             LEFT JOIN shifts s ON a.shift_id = s.id
             ORDER BY a.tanggal DESC, a.id DESC
           `;
+          allStaff = await sql`
+            SELECT id, nip, nama, unit, jabatan, face_descriptor, is_active
+            FROM users
+            WHERE role = 'karyawan' AND is_active = TRUE
+          `;
+          pendingIzin = await sql`
+            SELECT p.id, p.user_id, p.jenis, p.keterangan, p.status,
+                   TO_CHAR(p.tanggal_mulai, 'YYYY-MM-DD') as tanggal_mulai,
+                   TO_CHAR(p.tanggal_selesai, 'YYYY-MM-DD') as tanggal_selesai,
+                   u.nama as user_nama, u.unit as user_unit, u.nip as user_nip
+            FROM pengajuan_izin p
+            JOIN users u ON p.user_id = u.id
+            WHERE p.status = 'Menunggu'
+            ORDER BY p.id DESC
+            LIMIT 10
+          `;
         } else {
-          records = await sql`
-            SELECT a.*, u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
+          allRecords = await sql`
+            SELECT a.*, TO_CHAR(a.tanggal, 'YYYY-MM-DD') as tanggal,
+                   u.nama as user_nama, u.nip as user_nip, u.unit as user_unit, s.nama_shift
             FROM absensi a
             JOIN users u ON a.user_id = u.id
             LEFT JOIN shifts s ON a.shift_id = s.id
@@ -55,25 +102,46 @@ export const handler = async (event) => {
           ? inMemoryDB.absensi
           : inMemoryDB.absensi.filter(a => a.user_id === user.id);
 
-        records = source.map(a => {
+        allRecords = source.map(a => {
           const u = inMemoryDB.users.find(usr => usr.id === a.user_id);
           const s = inMemoryDB.shifts.find(sh => sh.id === a.shift_id);
           return {
             ...a,
+            tanggal: typeof a.tanggal === 'string' ? a.tanggal.slice(0, 10) : '',
             user_nama: u?.nama,
             user_nip: u?.nip,
             user_unit: u?.unit,
             nama_shift: s?.nama_shift,
           };
         }).reverse();
+
+        if (user.role === 'sdm') {
+          allStaff = inMemoryDB.users.filter(u => u.role === 'karyawan' && u.is_active !== false);
+          pendingIzin = inMemoryDB.pengajuan_izin
+            .filter(p => p.status === 'Menunggu')
+            .map(p => {
+              const u = inMemoryDB.users.find(usr => usr.id === p.user_id);
+              return { ...p, user_nama: u?.nama, user_unit: u?.unit, user_nip: u?.nip };
+            });
+        }
       }
 
-      // Filter in memory if query parameters supplied
+      // Normalize tanggal strings
+      allRecords = allRecords.map(r => ({
+        ...r,
+        tanggal: typeof r.tanggal === 'string' ? r.tanggal.slice(0, 10) : '',
+      }));
+
+      // Apply filters to create filtered records
+      let records = [...allRecords];
       if (unitFilter && unitFilter !== 'Semua Unit') {
         records = records.filter(r => r.user_unit === unitFilter);
       }
       if (statusFilter && statusFilter !== 'Semua Status') {
         records = records.filter(r => r.status === statusFilter);
+      }
+      if (monthFilter && monthFilter !== 'all') {
+        records = records.filter(r => r.tanggal && r.tanggal.startsWith(monthFilter));
       }
       if (startDate) {
         records = records.filter(r => r.tanggal >= startDate);
@@ -82,37 +150,96 @@ export const handler = async (event) => {
         records = records.filter(r => r.tanggal <= endDate);
       }
 
-      // Hitung ringkasan
-      const total = records.length || 1;
+      // Hitung ringkasan dari records hasil filter (tanpa angka dummy)
+      const totalRecords = records.length;
       const countHadir = records.filter(r => r.status === 'Hadir').length;
       const countTelat = records.filter(r => r.status === 'Telat').length;
       const countSakit = records.filter(r => r.status === 'Sakit').length;
       const countIzin = records.filter(r => r.status === 'Izin').length;
 
-      // Hitung per unit
+      // Hitung rekap per unit dari allStaff DB
       const unitGroups = {};
-      const allStaff = inMemoryDB.users.filter(u => u.role === 'karyawan');
       allStaff.forEach(staf => {
-        if (!unitGroups[staf.unit]) {
-          unitGroups[staf.unit] = { unit: staf.unit, totalPegawai: 0, hadir: 0, telat: 0 };
+        const uName = staf.unit || 'Lainnya';
+        if (!unitGroups[uName]) {
+          unitGroups[uName] = { unit: uName, totalPegawai: 0, hadir: 0, telat: 0, sakit: 0, izin: 0 };
         }
-        unitGroups[staf.unit].totalPegawai += 1;
+        unitGroups[uName].totalPegawai += 1;
       });
 
       records.forEach(r => {
-        if (unitGroups[r.user_unit]) {
-          if (r.status === 'Hadir') unitGroups[r.user_unit].hadir += 1;
-          if (r.status === 'Telat') unitGroups[r.user_unit].telat += 1;
+        const uName = r.user_unit || 'Lainnya';
+        if (!unitGroups[uName]) {
+          unitGroups[uName] = { unit: uName, totalPegawai: 0, hadir: 0, telat: 0, sakit: 0, izin: 0 };
         }
+        if (r.status === 'Hadir') unitGroups[uName].hadir += 1;
+        else if (r.status === 'Telat') unitGroups[uName].telat += 1;
+        else if (r.status === 'Sakit') unitGroups[uName].sakit += 1;
+        else if (r.status === 'Izin') unitGroups[uName].izin += 1;
       });
 
-      const rekapUnit = Object.values(unitGroups).map(u => ({
-        unit: u.unit,
-        total: u.totalPegawai,
-        hadir: u.hadir,
-        telat: u.telat,
-        persentase: u.totalPegawai > 0 ? Math.round(((u.hadir) / u.totalPegawai) * 100) : 0,
-      }));
+      const rekapUnit = Object.values(unitGroups).map(u => {
+        const checkedTotal = u.hadir + u.telat;
+        const pct = checkedTotal > 0 ? Math.round((u.hadir / checkedTotal) * 100) : 0;
+        return {
+          unit: u.unit,
+          total: u.totalPegawai,
+          hadir: u.hadir,
+          telat: u.telat,
+          sakit: u.sakit,
+          izin: u.izin,
+          pct,
+          persentase: pct,
+        };
+      });
+
+      // Dashboard metrics khusus MSDM (data asli hari ini & minggu ini)
+      let dashboard = null;
+      if (user.role === 'sdm') {
+        const todayStr = getJakartaTodayStr();
+        const todayRecords = allRecords.filter(r => r.tanggal === todayStr);
+        const presentUserIds = new Set(
+          todayRecords
+            .filter(r => r.status === 'Hadir' || r.status === 'Telat')
+            .map(r => r.user_id)
+        );
+        const totalPegawai = allStaff.length;
+        const sudahAbsen = presentUserIds.size;
+        const belumAbsen = Math.max(0, totalPegawai - sudahAbsen);
+        const terlambatHariIni = todayRecords.filter(r => r.status === 'Telat');
+        const unEnrolledCount = allStaff.filter(u => !u.face_descriptor).length;
+
+        const weekDays = getCurrentWeekDaysWIB();
+        const weeklyTrend = weekDays.map(wd => {
+          const dayRecs = allRecords.filter(
+            r => r.tanggal === wd.dateStr && (r.status === 'Hadir' || r.status === 'Telat')
+          );
+          const uniquePresent = new Set(dayRecs.map(r => r.user_id)).size;
+          const rate = totalPegawai > 0 ? Math.min(100, Math.round((uniquePresent / totalPegawai) * 100)) : 0;
+          return {
+            day: wd.day,
+            dateStr: wd.dateStr,
+            rate,
+            presentCount: uniquePresent,
+            isFriday: wd.isFriday,
+          };
+        });
+
+        dashboard = {
+          todayStr,
+          totalPegawai,
+          sudahAbsen,
+          belumAbsen,
+          terlambat: terlambatHariIni.length,
+          sakitHariIni: todayRecords.filter(r => r.status === 'Sakit').length,
+          izinHariIni: todayRecords.filter(r => r.status === 'Izin').length,
+          latestToday: todayRecords.slice(0, 8),
+          weeklyTrend,
+          lateToday: terlambatHariIni.slice(0, 5),
+          pendingIzin: pendingIzin.slice(0, 5),
+          unEnrolledCount,
+        };
+      }
 
       return {
         statusCode: 200,
@@ -120,17 +247,18 @@ export const handler = async (event) => {
         body: JSON.stringify({
           records,
           summary: {
-            total: records.length,
+            total: totalRecords,
             hadir: countHadir,
             telat: countTelat,
             sakit: countSakit,
             izin: countIzin,
-            hadir_pct: Math.round((countHadir / total) * 100),
-            telat_pct: Math.round((countTelat / total) * 100),
-            sakit_pct: Math.round((countSakit / total) * 100),
-            izin_pct: Math.round((countIzin / total) * 100),
+            hadir_pct: totalRecords > 0 ? Math.round((countHadir / totalRecords) * 100) : 0,
+            telat_pct: totalRecords > 0 ? Math.round((countTelat / totalRecords) * 100) : 0,
+            sakit_pct: totalRecords > 0 ? Math.round((countSakit / totalRecords) * 100) : 0,
+            izin_pct: totalRecords > 0 ? Math.round((countIzin / totalRecords) * 100) : 0,
           },
           rekapUnit,
+          dashboard,
         }),
       };
     }

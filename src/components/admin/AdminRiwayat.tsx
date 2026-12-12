@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { Printer, Search, Filter, Edit3, Image, X, Check } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
 import { HOSPITAL_UNIT_CATEGORIES } from '../../constants/hospitalData';
+import { formatJamWIB } from '../../utils/formatters';
 
 export const AdminRiwayat: React.FC = () => {
   const [records, setRecords] = useState<any[]>([]);
@@ -130,23 +131,27 @@ export const AdminRiwayat: React.FC = () => {
                 </td>
                 <td className="py-3 px-3 text-[#2F6A94] font-medium whitespace-nowrap">{r.tanggal}</td>
                 <td className="py-3 px-3 font-extrabold text-[#0F2E4C]">
-                  {r.jam_masuk?.slice(0, 5) || '--:--'}
+                  {formatJamWIB(r.jam_masuk)}
                 </td>
                 <td className="py-3 px-3 font-extrabold text-[#0F2E4C]">
-                  {r.jam_pulang?.slice(0, 5) || '--:--'}
+                  {formatJamWIB(r.jam_pulang)}
                 </td>
                 <td className="py-3 px-3">
                   <StatusBadge status={r.status || 'Hadir'} size="sm" />
                 </td>
                 <td className="py-3 px-3 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPhoto(r.foto_masuk || 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&w=300&q=80')}
-                    className="p-1.5 rounded-[10px] bg-[#DCEDF8] text-[#1479BD] hover:bg-[#BFE0F5] transition"
-                    title="Lihat Bukti Foto"
-                  >
-                    <Image className="w-4 h-4" />
-                  </button>
+                  {r.foto_masuk ? (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPhoto(r.foto_masuk)}
+                      className="p-1.5 rounded-[10px] bg-[#DCEDF8] text-[#1479BD] hover:bg-[#BFE0F5] transition"
+                      title="Lihat Bukti Foto"
+                    >
+                      <Image className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-[#2F6A94]/60">-</span>
+                  )}
                 </td>
                 <td className="py-3 px-3 text-center">
                   <button

@@ -63,6 +63,27 @@ export const api = {
     });
   },
 
+  async register(data: {
+    nama: string;
+    nip: string;
+    email: string;
+    unit: string;
+    jabatan: string;
+    password: string;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    token: string;
+    user: User;
+    must_change_password: boolean;
+    is_profile_completed: boolean;
+  }> {
+    return await apiRequest('/auth', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'register', ...data }),
+    });
+  },
+
   async completeProfile(data: {
     nama: string;
     nip: string;
@@ -225,6 +246,7 @@ export const api = {
   async getLaporan(params?: {
     unit?: string;
     status?: string;
+    month?: string;
     start_date?: string;
     end_date?: string;
   }): Promise<{
@@ -241,10 +263,25 @@ export const api = {
       izin_pct: number;
     };
     rekapUnit: any[];
+    dashboard?: {
+      todayStr: string;
+      totalPegawai: number;
+      sudahAbsen: number;
+      belumAbsen: number;
+      terlambat: number;
+      sakitHariIni: number;
+      izinHariIni: number;
+      latestToday: AbsensiRecord[];
+      weeklyTrend: { day: string; dateStr: string; rate: number; presentCount: number; isFriday: boolean }[];
+      lateToday: AbsensiRecord[];
+      pendingIzin: PengajuanIzin[];
+      unEnrolledCount: number;
+    } | null;
   }> {
     const q = new URLSearchParams();
     if (params?.unit) q.append('unit', params.unit);
     if (params?.status) q.append('status', params.status);
+    if (params?.month) q.append('month', params.month);
     if (params?.start_date) q.append('start_date', params.start_date);
     if (params?.end_date) q.append('end_date', params.end_date);
     const query = q.toString() ? `?${q.toString()}` : '';
