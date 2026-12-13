@@ -307,16 +307,53 @@ export const handler = async (event) => {
       };
     }
 
-    // 2. PUT: KOREKSI MANUAL OLEH MSDM
+    // 2. PUT: KOREKSI MANUAL ATAU HAPUS FOTO ABSENSI OLEH MSDM
     if (event.httpMethod === 'PUT') {
       if (user.role !== 'sdm') {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Akses ditolak: Hanya MSDM yang dapat melakukan koreksi manual.' }) };
+        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Akses ditolak: Hanya MSDM yang dapat mengubah data absensi.' }) };
       }
 
       const body = JSON.parse(event.body || '{}');
-      const { id, status, keterangan } = body;
+      const { id, action, target = 'all', status, keterangan } = body;
 
-      if (!id || !status) {
+      if (!id) {
+        return { statusCode: 400, headers, body: JSON.stringify({ error: 'ID absensi wajib diisi.' }) };
+      }
+
+      if (action === 'delete_photo') {
+        if (isPostgres) {
+          if (target === 'masuk') {
+            await sql`UPDATE absensi SET foto_masuk = NULL WHERE id = ${id}`;
+          } else if (target === 'pulang') {
+            await sql`UPDATE absensi SET foto_pulang = NULL WHERE id = ${id}`;
+          } else {
+            await sql`UPDATE absensi SET foto_masuk = NULL, foto_pulang = NULL WHERE id = ${id}`;
+          }
+
+          await sql`
+            INSERT INTO audit_log (user_id, action, status, alasan)
+            VALUES (${user.id}, 'Hapus Foto Absensi', 'SUCCESS', ${'Foto bukti absensi ID ' + id + ' (' + target + ') dihapus oleh Admin MSDM tanpa menghapus log absensi.'})
+          `;
+        } else {
+          const item = inMemoryDB.absensi.find(a => a.id === Number(id));
+          if (item) {
+            if (target === 'masuk') item.foto_masuk = null;
+            else if (target === 'pulang') item.foto_pulang = null;
+            else {
+              item.foto_masuk = null;
+              item.foto_pulang = null;
+            }
+          }
+        }
+
+        return {
+          statusCode: 200,
+          headers,
+          body: JSON.stringify({ success: true, message: 'Foto bukti absensi berhasil dihapus.' }),
+        };
+      }
+
+      if (!status) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: 'ID dan Status wajib diisi.' }) };
       }
 

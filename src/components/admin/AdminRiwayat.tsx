@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { Printer, Search, Filter, Edit3, Image, X, Check } from 'lucide-react';
+import { Printer, Edit3, Image, X, Trash2, CheckCircle } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
 import { HOSPITAL_UNIT_CATEGORIES } from '../../constants/hospitalData';
 import { formatJamWIB } from '../../utils/formatters';
@@ -15,7 +15,9 @@ export const AdminRiwayat: React.FC = () => {
   const [correctionModal, setCorrectionModal] = useState<any>(null);
   const [newStatus, setNewStatus] = useState('Hadir');
   const [keterangan, setKeterangan] = useState('');
-  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
+  const [previewRecord, setPreviewRecord] = useState<any>(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<number | null>(null);
+  const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     loadRiwayat();
@@ -66,6 +68,36 @@ export const AdminRiwayat: React.FC = () => {
       loadRiwayat();
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleDeleteAbsensiPhoto = async (record: any, target: 'masuk' | 'pulang' | 'all' = 'all') => {
+    if (!confirm(`Hapus foto bukti absensi ${record.user_nama || 'pegawai'} (${record.tanggal})? Log absensi tetap disimpan.`)) {
+      return;
+    }
+    setDeletingPhotoId(record.id);
+    setActionMsg(null);
+    try {
+      const res = await api.deleteAbsensiPhoto(record.id, target);
+      if (previewRecord && previewRecord.id === record.id) {
+        const nextPreview = {
+          ...previewRecord,
+          foto_masuk: target === 'masuk' || target === 'all' ? null : previewRecord.foto_masuk,
+          foto_pulang: target === 'pulang' || target === 'all' ? null : previewRecord.foto_pulang,
+        };
+        if (!nextPreview.foto_masuk && !nextPreview.foto_pulang) {
+          setPreviewRecord(null);
+        } else {
+          setPreviewRecord(nextPreview);
+        }
+      }
+      await loadRiwayat();
+      setActionMsg({ type: 'success', text: res.message || 'Foto absensi berhasil dihapus.' });
+      setTimeout(() => setActionMsg(null), 4000);
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: err.message || 'Gagal menghapus foto absensi.' });
+    } finally {
+      setDeletingPhotoId(null);
     }
   };
 
@@ -137,6 +169,19 @@ export const AdminRiwayat: React.FC = () => {
       {/* Tabel Riwayat Absensi */}
       {/* Kolom: No, NIP, Nama, Tanggal, Masuk, Pulang, Status, Foto, Koreksi Manual */}
       <div className="bg-white rounded-[22px] p-[20px] shadow-sm border border-[#BFE0F5] overflow-x-auto">
+        {actionMsg && (
+          <div
+            className={`mb-4 p-3 rounded-[14px] text-xs font-semibold flex items-center gap-2 ${
+              actionMsg.type === 'success'
+                ? 'bg-blue-50 border border-[#1479BD]/30 text-[#1479BD]'
+                : 'bg-red-50 border border-[#D14343]/30 text-[#D14343]'
+            }`}
+          >
+            <CheckCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{actionMsg.text}</span>
+          </div>
+        )}
+
         <table className="w-full text-left text-xs border-collapse">
           <thead className="bg-[#DCEDF8] text-[#0F2E4C] font-extrabold uppercase tracking-wider">
             <tr>
@@ -171,15 +216,28 @@ export const AdminRiwayat: React.FC = () => {
                   <StatusBadge status={r.status || 'Hadir'} size="sm" />
                 </td>
                 <td className="py-3 px-3 text-center">
-                  {r.foto_masuk ? (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewPhoto(r.foto_masuk)}
-                      className="p-1.5 rounded-[10px] bg-[#DCEDF8] text-[#1479BD] hover:bg-[#BFE0F5] transition"
-                      title="Lihat Bukti Foto"
-                    >
-                      <Image className="w-4 h-4" />
-                    </button>
+                  {r.foto_masuk || r.foto_pulang ? (
+                    <div className="inline-flex items-center justify-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRecord(r)}
+                        className="p-1.5 rounded-[10px] bg-[#DCEDF8] text-[#1479BD] hover:bg-[#BFE0F5] transition"
+                        title="Lihat Bukti Foto"
+                        aria-label={`Lihat bukti foto ${r.user_nama || ''}`}
+                      >
+                        <Image className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAbsensiPhoto(r, 'all')}
+                        disabled={deletingPhotoId === r.id}
+                        className="p-1.5 rounded-[10px] bg-red-50 text-[#D14343] hover:bg-red-100 transition disabled:opacity-50"
+                        title="Hapus Foto Absensi"
+                        aria-label={`Hapus foto absensi ${r.user_nama || ''}`}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   ) : (
                     <span className="text-[10px] text-[#2F6A94]/60">-</span>
                   )}
@@ -271,24 +329,73 @@ export const AdminRiwayat: React.FC = () => {
       )}
 
       {/* Modal Preview Foto */}
-      {previewPhoto && (
+      {previewRecord && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-[24px] p-4 max-w-sm w-full shadow-2xl flex flex-col items-center">
+          <div className="bg-white rounded-[24px] p-5 max-w-sm w-full shadow-2xl flex flex-col">
             <div className="w-full flex justify-between items-center mb-3">
-              <span className="text-xs font-extrabold text-[#0F2E4C]">Bukti Pindai Wajah</span>
+              <div>
+                <span className="text-sm font-extrabold text-[#0F2E4C] block">Bukti Pindai Wajah</span>
+                <span className="text-[11px] text-[#2F6A94] font-semibold">
+                  {previewRecord.user_nama} · {previewRecord.tanggal}
+                </span>
+              </div>
               <button
                 type="button"
-                onClick={() => setPreviewPhoto(null)}
-                className="w-7 h-7 rounded-full bg-[#DCEDF8] flex items-center justify-center text-[#0F2E4C]"
+                onClick={() => setPreviewRecord(null)}
+                aria-label="Tutup pratinjau foto"
+                className="w-8 h-8 rounded-full bg-[#DCEDF8] flex items-center justify-center text-[#0F2E4C]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <img
-              src={previewPhoto}
-              alt="Bukti Absensi"
-              className="w-full h-64 object-cover rounded-[18px] bg-slate-900 border border-[#BFE0F5]"
-            />
+
+            <div className="space-y-3">
+              {previewRecord.foto_masuk && (
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#2F6A94] block mb-1">
+                    Foto Absen Masuk
+                  </span>
+                  <img
+                    src={previewRecord.foto_masuk}
+                    alt="Bukti Absen Masuk"
+                    className="w-full h-56 object-cover rounded-[16px] bg-slate-900 border border-[#BFE0F5]"
+                  />
+                </div>
+              )}
+
+              {previewRecord.foto_pulang && (
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#2F6A94] block mb-1">
+                    Foto Absen Pulang
+                  </span>
+                  <img
+                    src={previewRecord.foto_pulang}
+                    alt="Bukti Absen Pulang"
+                    className="w-full h-56 object-cover rounded-[16px] bg-slate-900 border border-[#BFE0F5]"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[#DCEDF8] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleDeleteAbsensiPhoto(previewRecord, 'all')}
+                disabled={deletingPhotoId === previewRecord.id}
+                className="h-[42px] px-4 rounded-full border border-[#D14343] text-[#D14343] text-xs font-extrabold hover:bg-red-50 transition inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{deletingPhotoId === previewRecord.id ? 'Menghapus...' : 'Hapus Foto'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPreviewRecord(null)}
+                className="h-[42px] px-5 rounded-full bg-[#DCEDF8] text-[#0F2E4C] text-xs font-bold hover:bg-[#BFE0F5] transition"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}

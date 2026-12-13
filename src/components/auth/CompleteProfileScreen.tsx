@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { MedicalLogo } from '../common/MedicalLogo';
-import { UnitStaffSelect } from '../common/UnitStaffSelect';
-import { User, IdCard, Building, Briefcase, Lock, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
-import { HOSPITAL_UNIT_CATEGORIES, HOSPITAL_ROLES, OTHER_OPTION } from '../../constants/hospitalData';
+import { ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { HOSPITAL_UNIT_CATEGORIES, OTHER_OPTION, getRolesForUnit } from '../../constants/hospitalData';
 
 interface Props {
   onSuccess: () => void;
@@ -15,9 +14,10 @@ export const CompleteProfileScreen: React.FC<Props> = ({ onSuccess }) => {
 
   const [nama, setNama] = useState('');
   const [nip, setNip] = useState('');
-  const [selectedUnit, setSelectedUnit] = useState(HOSPITAL_UNIT_CATEGORIES[0].units[0]);
+  const initialUnit = HOSPITAL_UNIT_CATEGORIES[0].units[0];
+  const [selectedUnit, setSelectedUnit] = useState(initialUnit);
   const [customUnit, setCustomUnit] = useState('');
-  const [selectedJabatan, setSelectedJabatan] = useState(HOSPITAL_ROLES[0]);
+  const [selectedJabatan, setSelectedJabatan] = useState(getRolesForUnit(initialUnit)[0]);
   const [customJabatan, setCustomJabatan] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -173,7 +173,13 @@ export const CompleteProfileScreen: React.FC<Props> = ({ onSuccess }) => {
               </label>
               <select
                 value={selectedUnit}
-                onChange={e => setSelectedUnit(e.target.value)}
+                onChange={e => {
+                  const nextUnit = e.target.value;
+                  setSelectedUnit(nextUnit);
+                  const unitRoles = getRolesForUnit(nextUnit === OTHER_OPTION ? customUnit : nextUnit);
+                  setSelectedJabatan(unitRoles[0] || OTHER_OPTION);
+                  setCustomJabatan('');
+                }}
                 className="w-full h-[48px] px-4 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
               >
                 {HOSPITAL_UNIT_CATEGORIES.map(cat => (
@@ -200,25 +206,25 @@ export const CompleteProfileScreen: React.FC<Props> = ({ onSuccess }) => {
               )}
             </div>
 
-            {/* Pilihan/Filter Pegawai Terhubung ke Unit */}
-            <UnitStaffSelect unit={selectedUnit === OTHER_OPTION ? customUnit : selectedUnit} />
-
             <div>
               <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">
-                Jabatan / Peran di Rumah Sakit *
+                Jabatan / Peran di Unit *
               </label>
               <select
                 value={selectedJabatan}
                 onChange={e => setSelectedJabatan(e.target.value)}
                 className="w-full h-[48px] px-4 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
               >
-                {HOSPITAL_ROLES.map(role => (
+                {getRolesForUnit(selectedUnit === OTHER_OPTION ? customUnit : selectedUnit).map(role => (
                   <option key={role} value={role}>
                     {role}
                   </option>
                 ))}
                 <option value={OTHER_OPTION}>{OTHER_OPTION}</option>
               </select>
+              <p className="text-[10px] text-[#2F6A94] mt-1">
+                Pilihan jabatan menyesuaikan unit {selectedUnit === OTHER_OPTION ? (customUnit || 'khusus') : selectedUnit}.
+              </p>
 
               {selectedJabatan === OTHER_OPTION && (
                 <input

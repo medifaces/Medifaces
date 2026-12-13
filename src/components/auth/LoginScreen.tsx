@@ -3,9 +3,8 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { MedicalLogo } from '../common/MedicalLogo';
 import { ECGLine } from '../common/ECGLine';
-import { UnitStaffSelect } from '../common/UnitStaffSelect';
 import { ShieldCheck, ArrowRight, CheckCircle2, UserPlus, ArrowLeft } from 'lucide-react';
-import { HOSPITAL_UNIT_CATEGORIES, HOSPITAL_ROLES, OTHER_OPTION } from '../../constants/hospitalData';
+import { HOSPITAL_UNIT_CATEGORIES, OTHER_OPTION, getRolesForUnit } from '../../constants/hospitalData';
 
 export const LoginScreen: React.FC = () => {
   const { login } = useAuth();
@@ -23,9 +22,10 @@ export const LoginScreen: React.FC = () => {
   const [regNama, setRegNama] = useState('');
   const [regNip, setRegNip] = useState('');
   const [regEmail, setRegEmail] = useState('');
-  const [regUnit, setRegUnit] = useState(HOSPITAL_UNIT_CATEGORIES[0].units[0]);
+  const initialUnit = HOSPITAL_UNIT_CATEGORIES[0].units[0];
+  const [regUnit, setRegUnit] = useState(initialUnit);
   const [regCustomUnit, setRegCustomUnit] = useState('');
-  const [regJabatan, setRegJabatan] = useState(HOSPITAL_ROLES[0]);
+  const [regJabatan, setRegJabatan] = useState(getRolesForUnit(initialUnit)[0]);
   const [regCustomJabatan, setRegCustomJabatan] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
@@ -341,7 +341,13 @@ export const LoginScreen: React.FC = () => {
                   </label>
                   <select
                     value={regUnit}
-                    onChange={e => setRegUnit(e.target.value)}
+                    onChange={e => {
+                      const nextUnit = e.target.value;
+                      setRegUnit(nextUnit);
+                      const unitRoles = getRolesForUnit(nextUnit === OTHER_OPTION ? regCustomUnit : nextUnit);
+                      setRegJabatan(unitRoles[0] || OTHER_OPTION);
+                      setRegCustomJabatan('');
+                    }}
                     className="w-full h-[48px] px-4 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
                   >
                     {HOSPITAL_UNIT_CATEGORIES.map(cat => (
@@ -367,25 +373,25 @@ export const LoginScreen: React.FC = () => {
                   )}
                 </div>
 
-                {/* Pilihan/Filter Pegawai Terhubung ke Unit */}
-                <UnitStaffSelect unit={regUnit === OTHER_OPTION ? regCustomUnit : regUnit} />
-
                 <div>
                   <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">
-                    Jabatan / Peran *
+                    Jabatan / Peran di Unit *
                   </label>
                   <select
                     value={regJabatan}
                     onChange={e => setRegJabatan(e.target.value)}
                     className="w-full h-[48px] px-4 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
                   >
-                    {HOSPITAL_ROLES.map(role => (
+                    {getRolesForUnit(regUnit === OTHER_OPTION ? regCustomUnit : regUnit).map(role => (
                       <option key={role} value={role}>
                         {role}
                       </option>
                     ))}
                     <option value={OTHER_OPTION}>{OTHER_OPTION}</option>
                   </select>
+                  <p className="text-[10px] text-[#2F6A94] mt-1">
+                    Pilihan jabatan menyesuaikan unit {regUnit === OTHER_OPTION ? (regCustomUnit || 'khusus') : regUnit}.
+                  </p>
                   {regJabatan === OTHER_OPTION && (
                     <input
                       type="text"

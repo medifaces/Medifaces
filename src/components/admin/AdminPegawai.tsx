@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { Search, Plus, Edit, Power, X, RotateCcw, Trash2, CheckCircle } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
-import { HOSPITAL_UNIT_CATEGORIES, ALL_HOSPITAL_UNITS, HOSPITAL_ROLES, OTHER_OPTION } from '../../constants/hospitalData';
+import { HOSPITAL_UNIT_CATEGORIES, ALL_HOSPITAL_UNITS, OTHER_OPTION, getRolesForUnit } from '../../constants/hospitalData';
 
 export const AdminPegawai: React.FC = () => {
   const [pegawaiList, setPegawaiList] = useState<any[]>([]);
@@ -16,7 +16,7 @@ export const AdminPegawai: React.FC = () => {
   const [formNip, setFormNip] = useState('');
   const [formNama, setFormNama] = useState('');
   const [formEmail, setFormEmail] = useState('');
-  const [formJabatan, setFormJabatan] = useState(HOSPITAL_ROLES[0]);
+  const [formJabatan, setFormJabatan] = useState(getRolesForUnit(ALL_HOSPITAL_UNITS[0])[0]);
   const [formCustomJabatan, setFormCustomJabatan] = useState('');
   const [formUnit, setFormUnit] = useState(ALL_HOSPITAL_UNITS[0]);
   const [formCustomUnit, setFormCustomUnit] = useState('');
@@ -49,7 +49,7 @@ export const AdminPegawai: React.FC = () => {
     setFormNip('');
     setFormNama('');
     setFormEmail('');
-    setFormJabatan(HOSPITAL_ROLES[0]);
+    setFormJabatan(getRolesForUnit(ALL_HOSPITAL_UNITS[0])[0]);
     setFormCustomJabatan('');
     setFormUnit(ALL_HOSPITAL_UNITS[0]);
     setFormCustomUnit('');
@@ -65,20 +65,23 @@ export const AdminPegawai: React.FC = () => {
     setFormNama(p.nama);
     setFormEmail(p.email);
 
-    if (HOSPITAL_ROLES.includes(p.jabatan)) {
-      setFormJabatan(p.jabatan);
-      setFormCustomJabatan('');
-    } else {
-      setFormJabatan(OTHER_OPTION);
-      setFormCustomJabatan(p.jabatan || '');
-    }
-
+    let targetUnit = OTHER_OPTION;
     if (ALL_HOSPITAL_UNITS.includes(p.unit)) {
+      targetUnit = p.unit;
       setFormUnit(p.unit);
       setFormCustomUnit('');
     } else {
       setFormUnit(OTHER_OPTION);
       setFormCustomUnit(p.unit || '');
+    }
+
+    const unitRoles = getRolesForUnit(targetUnit === OTHER_OPTION ? (p.unit || '') : targetUnit);
+    if (unitRoles.includes(p.jabatan)) {
+      setFormJabatan(p.jabatan);
+      setFormCustomJabatan('');
+    } else {
+      setFormJabatan(OTHER_OPTION);
+      setFormCustomJabatan(p.jabatan || '');
     }
 
     setFormLokasi(p.lokasi_penempatan || 'Gedung A Lt. 2');
@@ -478,7 +481,13 @@ export const AdminPegawai: React.FC = () => {
                 </label>
                 <select
                   value={formUnit}
-                  onChange={e => setFormUnit(e.target.value)}
+                  onChange={e => {
+                    const nextUnit = e.target.value;
+                    setFormUnit(nextUnit);
+                    const unitRoles = getRolesForUnit(nextUnit === OTHER_OPTION ? formCustomUnit : nextUnit);
+                    setFormJabatan(unitRoles[0] || OTHER_OPTION);
+                    setFormCustomJabatan('');
+                  }}
                   className="w-full h-[46px] px-3.5 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
                 >
                   {HOSPITAL_UNIT_CATEGORIES.map(cat => (
@@ -514,7 +523,7 @@ export const AdminPegawai: React.FC = () => {
                   onChange={e => setFormJabatan(e.target.value)}
                   className="w-full h-[46px] px-3.5 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
                 >
-                  {HOSPITAL_ROLES.map(role => (
+                  {getRolesForUnit(formUnit === OTHER_OPTION ? formCustomUnit : formUnit).map(role => (
                     <option key={role} value={role}>
                       {role}
                     </option>
