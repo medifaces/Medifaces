@@ -45,8 +45,50 @@ export const handler = async (event) => {
     const body = event.body ? JSON.parse(event.body) : {};
     const authHeader = event.headers.authorization || event.headers.Authorization;
 
-    // 1. GET ME
+    // 1. GET UNIT STAFF DIRECTORY (Minimal & publik untuk alur pendaftaran/pemilihan unit) atau GET ME
     if (event.httpMethod === 'GET') {
+      const params = event.queryStringParameters || {};
+
+      if (params.action === 'unit_staff') {
+        const cleanUnit = (params.unit || '').trim();
+        if (!cleanUnit) {
+          return { statusCode: 200, headers, body: JSON.stringify({ staff: [] }) };
+        }
+
+        let staff = [];
+        const unitLower = cleanUnit.toLowerCase();
+        const likePattern = `%${unitLower}%`;
+
+        if (isPostgres) {
+          staff = await sql`
+            SELECT id, nip, nama, jabatan, unit
+            FROM users
+            WHERE role = 'karyawan'
+              AND is_active = TRUE
+              AND (LOWER(TRIM(unit)) = ${unitLower} OR LOWER(unit) LIKE ${likePattern})
+            ORDER BY nama ASC
+          `;
+        } else {
+          staff = inMemoryDB.users
+            .filter(
+              u =>
+                u.role === 'karyawan' &&
+                u.is_active !== false &&
+                ((u.unit || '').trim().toLowerCase() === unitLower ||
+                  (u.unit || '').toLowerCase().includes(unitLower))
+            )
+            .map(u => ({
+              id: u.id,
+              nip: u.nip,
+              nama: u.nama,
+              jabatan: u.jabatan,
+              unit: u.unit,
+            }));
+        }
+
+        return { statusCode: 200, headers, body: JSON.stringify({ unit: cleanUnit, staff }) };
+      }
+
       const decoded = verifyToken(authHeader);
       if (!decoded) {
         return { statusCode: 401, headers, body: JSON.stringify({ error: 'Sesi tidak valid atau telah berakhir.' }) };

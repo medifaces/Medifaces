@@ -41,8 +41,10 @@ export const handler = async (event) => {
 
       if (isPostgres) {
         let rows = await sql`
-          SELECT id, nip, nama, email, role, jabatan, unit, lokasi_penempatan, jam_kerja, 
-                 foto_url, face_descriptor IS NOT NULL as face_registered, is_active, 
+          SELECT id, nip, nama, email, no_hp, role, jabatan, unit, lokasi_penempatan, jam_kerja, 
+                 foto_url,
+                 (face_photo_ref IS NOT NULL AND face_photo_ref != '') as has_face_photo,
+                 face_descriptor IS NOT NULL as face_registered, is_active, 
                  must_change_password, is_auto_registered, created_at 
           FROM users 
           ORDER BY id ASC
@@ -51,7 +53,11 @@ export const handler = async (event) => {
           rows = rows.filter(r => r.nama.toLowerCase().includes(search) || r.nip.toLowerCase().includes(search) || r.email.toLowerCase().includes(search));
         }
         if (unit && unit !== 'Semua Unit') {
-          rows = rows.filter(r => r.unit === unit);
+          const uLower = unit.toLowerCase();
+          rows = rows.filter(r => {
+            const rUnit = (r.unit || '').toLowerCase();
+            return rUnit === uLower || rUnit.includes(uLower);
+          });
         }
         return { statusCode: 200, headers, body: JSON.stringify({ pegawai: rows }) };
       } else {
@@ -60,12 +66,14 @@ export const handler = async (event) => {
           nip: u.nip,
           nama: u.nama,
           email: u.email,
+          no_hp: u.no_hp,
           role: u.role,
           jabatan: u.jabatan,
           unit: u.unit,
           lokasi_penempatan: u.lokasi_penempatan,
           jam_kerja: u.jam_kerja,
           foto_url: u.foto_url,
+          has_face_photo: Boolean(u.face_photo_ref),
           face_registered: !!u.face_descriptor,
           is_active: u.is_active,
           must_change_password: u.must_change_password,
@@ -77,7 +85,11 @@ export const handler = async (event) => {
           list = list.filter(u => u.nama.toLowerCase().includes(search) || u.nip.toLowerCase().includes(search) || u.email.toLowerCase().includes(search));
         }
         if (unit && unit !== 'Semua Unit') {
-          list = list.filter(u => u.unit === unit);
+          const uLower = unit.toLowerCase();
+          list = list.filter(u => {
+            const rUnit = (u.unit || '').toLowerCase();
+            return rUnit === uLower || rUnit.includes(uLower);
+          });
         }
 
         return { statusCode: 200, headers, body: JSON.stringify({ pegawai: list }) };
@@ -190,6 +202,32 @@ export const handler = async (event) => {
         return { statusCode: 200, headers, body: JSON.stringify({ success: true, message: 'Status pegawai berhasil diubah.' }) };
       }
 
+      if (action === 'delete_photo') {
+        if (isPostgres) {
+          const updated = await sql`
+            UPDATE users
+            SET foto_url = NULL, face_photo_ref = NULL, updated_at = NOW()
+            WHERE id = ${id}
+            RETURNING id, nama, email
+          `;
+          if (!updated[0]) {
+            return { statusCode: 404, headers, body: JSON.stringify({ error: 'Pegawai tidak ditemukan.' }) };
+          }
+          await sql`
+            INSERT INTO audit_log (user_id, action, status, alasan)
+            VALUES (${user.id}, 'Hapus Foto Pegawai', 'SUCCESS', ${'Foto profil/gambar pegawai ' + updated[0].nama + ' dihapus oleh Admin MSDM'})
+          `;
+        } else {
+          const u = inMemoryDB.users.find(u => u.id === Number(id));
+          if (!u) {
+            return { statusCode: 404, headers, body: JSON.stringify({ error: 'Pegawai tidak ditemukan.' }) };
+          }
+          u.foto_url = null;
+          u.face_photo_ref = null;
+        }
+        return { statusCode: 200, headers, body: JSON.stringify({ success: true, message: 'Foto pegawai berhasil dihapus.' }) };
+      }
+
       if (action === 'reset_password') {
         const seedPass = process.env.SEED_PASSWORD || 'vokasi123';
         const passwordHash = await hashPassword(seedPass);
@@ -255,6 +293,7 @@ export const handler = async (event) => {
       }
 
       if (isPostgres) {
+        const shouldClearPhoto = fields.clear_foto === true || fields.foto_url === null || fields.foto_url === '';
         await sql`
           UPDATE users 
           SET nama = COALESCE(${fields.nama}, nama),
@@ -265,6 +304,8 @@ export const handler = async (event) => {
               unit = COALESCE(${fields.unit}, unit),
               jam_kerja = COALESCE(${fields.jam_kerja}, jam_kerja),
               lokasi_penempatan = COALESCE(${fields.lokasi_penempatan}, lokasi_penempatan),
+              foto_url = CASE WHEN ${shouldClearPhoto} THEN NULL ELSE COALESCE(${fields.foto_url ?? null}, foto_url) END,
+              face_photo_ref = CASE WHEN ${shouldClearPhoto} THEN NULL ELSE face_photo_ref END,
               updated_at = NOW()
           WHERE id = ${id}
         `;
@@ -279,6 +320,12 @@ export const handler = async (event) => {
           if (fields.unit) u.unit = fields.unit;
           if (fields.jam_kerja) u.jam_kerja = fields.jam_kerja;
           if (fields.lokasi_penempatan) u.lokasi_penempatan = fields.lokasi_penempatan;
+          if (fields.clear_foto === true || fields.foto_url === null || fields.foto_url === '') {
+            u.foto_url = null;
+            u.face_photo_ref = null;
+          } else if (fields.foto_url) {
+            u.foto_url = fields.foto_url;
+          }
         }
       }
 

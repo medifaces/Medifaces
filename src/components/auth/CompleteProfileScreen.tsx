@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { MedicalLogo } from '../common/MedicalLogo';
+import { UnitStaffSelect } from '../common/UnitStaffSelect';
 import { User, IdCard, Building, Briefcase, Lock, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
 import { HOSPITAL_UNIT_CATEGORIES, HOSPITAL_ROLES, OTHER_OPTION } from '../../constants/hospitalData';
 
@@ -198,6 +199,9 @@ export const CompleteProfileScreen: React.FC<Props> = ({ onSuccess }) => {
                 />
               )}
             </div>
+
+            {/* Pilihan/Filter Pegawai Terhubung ke Unit */}
+            <UnitStaffSelect unit={selectedUnit === OTHER_OPTION ? customUnit : selectedUnit} />
 
             <div>
               <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">

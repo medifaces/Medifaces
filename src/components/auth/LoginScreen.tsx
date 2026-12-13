@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { MedicalLogo } from '../common/MedicalLogo';
 import { ECGLine } from '../common/ECGLine';
+import { UnitStaffSelect } from '../common/UnitStaffSelect';
 import { ShieldCheck, ArrowRight, CheckCircle2, UserPlus, ArrowLeft } from 'lucide-react';
 import { HOSPITAL_UNIT_CATEGORIES, HOSPITAL_ROLES, OTHER_OPTION } from '../../constants/hospitalData';
 
@@ -365,6 +366,9 @@ export const LoginScreen: React.FC = () => {
                     />
                   )}
                 </div>
+
+                {/* Pilihan/Filter Pegawai Terhubung ke Unit */}
+                <UnitStaffSelect unit={regUnit === OTHER_OPTION ? regCustomUnit : regUnit} />
 
                 <div>
                   <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">

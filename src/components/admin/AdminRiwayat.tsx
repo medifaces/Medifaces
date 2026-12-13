@@ -8,6 +8,8 @@ import { formatJamWIB } from '../../utils/formatters';
 export const AdminRiwayat: React.FC = () => {
   const [records, setRecords] = useState<any[]>([]);
   const [unitFilter, setUnitFilter] = useState('Semua Unit');
+  const [unitStaffList, setUnitStaffList] = useState<any[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [loading, setLoading] = useState(false);
   const [correctionModal, setCorrectionModal] = useState<any>(null);
@@ -18,6 +20,17 @@ export const AdminRiwayat: React.FC = () => {
   useEffect(() => {
     loadRiwayat();
   }, [unitFilter, statusFilter]);
+
+  useEffect(() => {
+    setSelectedUserId('all');
+    if (unitFilter && unitFilter !== 'Semua Unit') {
+      api.getPegawai('', unitFilter).then(res => {
+        setUnitStaffList(res?.pegawai || []);
+      }).catch(() => setUnitStaffList([]));
+    } else {
+      setUnitStaffList([]);
+    }
+  }, [unitFilter]);
 
   const loadRiwayat = async () => {
     setLoading(true);
@@ -79,6 +92,23 @@ export const AdminRiwayat: React.FC = () => {
             ))}
           </select>
 
+          {/* Filter Pegawai terhubung ke Unit (muncul saat unit dipilih) */}
+          {unitFilter !== 'Semua Unit' && (
+            <select
+              aria-label="Filter pegawai di unit terpilih"
+              value={selectedUserId}
+              onChange={e => setSelectedUserId(e.target.value)}
+              className="h-[44px] px-3.5 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
+            >
+              <option value="all">Semua Pegawai Unit ({unitStaffList.length})</option>
+              {unitStaffList.map(st => (
+                <option key={st.id} value={String(st.id)}>
+                  {st.nama} (NIP {st.nip})
+                </option>
+              ))}
+            </select>
+          )}
+
           {/* Filter Status */}
           <select
             value={statusFilter}
@@ -122,7 +152,7 @@ export const AdminRiwayat: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#DCEDF8]">
-            {records.map((r, idx) => (
+            {(selectedUserId === 'all' ? records : records.filter(r => String(r.user_id) === selectedUserId)).map((r, idx) => (
               <tr key={r.id || idx} className="hover:bg-[#DCEDF8]/30 transition">
                 <td className="py-3 px-3 font-bold text-[#2F6A94]">{idx + 1}</td>
                 <td className="py-3 px-3 font-extrabold text-[#1479BD]">{r.user_nip || '-'}</td>

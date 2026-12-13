@@ -175,7 +175,11 @@ export const handler = async (event) => {
       // Apply filters to create filtered records
       let records = [...allRecords];
       if (unitFilter && unitFilter !== 'Semua Unit') {
-        records = records.filter(r => r.user_unit === unitFilter);
+        const uLower = unitFilter.toLowerCase();
+        records = records.filter(r => {
+          const rUnit = (r.user_unit || '').toLowerCase();
+          return rUnit === uLower || rUnit.includes(uLower);
+        });
       }
       if (statusFilter && statusFilter !== 'Semua Status') {
         records = records.filter(r => r.status === statusFilter);

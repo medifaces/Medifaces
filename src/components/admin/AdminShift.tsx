@@ -10,6 +10,7 @@ export const AdminShift: React.FC = () => {
   const [pegawaiList, setPegawaiList] = useState<any[]>([]);
 
   // Shift assignment state
+  const [modalUnit, setModalUnit] = useState<string>('Semua Unit');
   const [selectedPegawai, setSelectedPegawai] = useState<number>(0);
   const [selectedDay, setSelectedDay] = useState<string>('Senin');
   const [selectedShiftCode, setSelectedShiftCode] = useState<string>('P');
@@ -66,7 +67,11 @@ export const AdminShift: React.FC = () => {
 
   const filteredPegawai = unitFilter === 'Semua Unit'
     ? pegawaiList
-    : pegawaiList.filter(p => p.unit === unitFilter);
+    : pegawaiList.filter(p => (p.unit || '').toLowerCase().includes(unitFilter.toLowerCase()));
+
+  const modalFilteredPegawai = modalUnit === 'Semua Unit'
+    ? pegawaiList
+    : pegawaiList.filter(p => (p.unit || '').toLowerCase().includes(modalUnit.toLowerCase()));
 
   return (
     <div className="space-y-6">
@@ -220,18 +225,51 @@ export const AdminShift: React.FC = () => {
             <form onSubmit={handleSaveShift} className="space-y-3.5">
               <div>
                 <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">
-                  Pilih Pegawai
+                  Pilih Unit Kerja
+                </label>
+                <select
+                  value={modalUnit}
+                  onChange={e => {
+                    const nextUnit = e.target.value;
+                    setModalUnit(nextUnit);
+                    const matching = nextUnit === 'Semua Unit'
+                      ? pegawaiList
+                      : pegawaiList.filter(p => (p.unit || '').toLowerCase().includes(nextUnit.toLowerCase()));
+                    setSelectedPegawai(matching[0]?.id || 0);
+                  }}
+                  className="w-full h-[46px] px-3.5 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
+                >
+                  <option value="Semua Unit">Semua Unit Kerja</option>
+                  {HOSPITAL_UNIT_CATEGORIES.map(cat => (
+                    <optgroup key={cat.category} label={`── ${cat.category} ──`}>
+                      {cat.units.map(u => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">
+                  Pilih Pegawai ({modalFilteredPegawai.length})
                 </label>
                 <select
                   value={selectedPegawai}
                   onChange={e => setSelectedPegawai(Number(e.target.value))}
                   className="w-full h-[46px] px-3.5 rounded-[14px] bg-[#DCEDF8] text-[#0F2E4C] text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#1479BD]"
                 >
-                  {pegawaiList.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.nama} · {p.unit} ({p.jabatan})
-                    </option>
-                  ))}
+                  {modalFilteredPegawai.length === 0 ? (
+                    <option value={0}>Tidak ada pegawai di unit ini</option>
+                  ) : (
+                    modalFilteredPegawai.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.nama} · NIP {p.nip} ({p.jabatan})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 

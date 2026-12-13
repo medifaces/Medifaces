@@ -84,6 +84,14 @@ export const api = {
     });
   },
 
+  async getUnitStaff(unit: string): Promise<{
+    unit: string;
+    staff: { id: number; nip: string; nama: string; jabatan: string; unit: string }[];
+  }> {
+    const q = new URLSearchParams({ action: 'unit_staff', unit });
+    return await apiRequest(`/auth?${q.toString()}`, { method: 'GET' });
+  },
+
   async completeProfile(data: {
     nama: string;
     nip: string;
@@ -202,6 +210,13 @@ export const api = {
     return await apiRequest('/pegawai', {
       method: 'PUT',
       body: JSON.stringify({ id, action: 'reset_password' }),
+    });
+  },
+
+  async deletePegawaiPhoto(id: number): Promise<{ success: boolean; message: string }> {
+    return await apiRequest('/pegawai', {
+      method: 'PUT',
+      body: JSON.stringify({ id, action: 'delete_photo' }),
     });
   },
 

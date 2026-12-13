@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { Search, Plus, Edit, Power, ShieldAlert, CheckCircle, X, User as UserIcon, RotateCcw, UserCheck } from 'lucide-react';
+import { Search, Plus, Edit, Power, X, RotateCcw, Trash2, CheckCircle } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge';
 import { HOSPITAL_UNIT_CATEGORIES, ALL_HOSPITAL_UNITS, HOSPITAL_ROLES, OTHER_OPTION } from '../../constants/hospitalData';
 
@@ -23,6 +23,8 @@ export const AdminPegawai: React.FC = () => {
   const [formLokasi, setFormLokasi] = useState('Gedung A Lt. 2 - Vokasi UI');
   const [formJam, setFormJam] = useState('08.00 - 14.00 WIB');
   const [formError, setFormError] = useState('');
+  const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<number | null>(null);
 
   useEffect(() => {
     loadPegawai();
@@ -141,6 +143,30 @@ export const AdminPegawai: React.FC = () => {
     }
   };
 
+  const handleDeletePhoto = async (staf: any) => {
+    if (!confirm(`Hapus foto/gambar pegawai ${staf.nama}? Kolom foto di database akan dikosongkan.`)) {
+      return;
+    }
+    setDeletingPhotoId(staf.id);
+    setActionMsg(null);
+    setFormError('');
+    try {
+      const res = await api.deletePegawaiPhoto(staf.id);
+      if (editingPegawai && editingPegawai.id === staf.id) {
+        setEditingPegawai({ ...editingPegawai, foto_url: null, has_face_photo: false });
+      }
+      await loadPegawai();
+      setActionMsg({ type: 'success', text: res.message || `Foto pegawai ${staf.nama} berhasil dihapus.` });
+      setTimeout(() => setActionMsg(null), 4000);
+    } catch (err: any) {
+      const msg = err.message || 'Gagal menghapus foto pegawai.';
+      setActionMsg({ type: 'error', text: msg });
+      setFormError(msg);
+    } finally {
+      setDeletingPhotoId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header Controls: Pencarian, Filter Unit, Tombol + Tambah Pegawai */}
@@ -190,6 +216,19 @@ export const AdminPegawai: React.FC = () => {
 
       {/* Tabel Data Pegawai */}
       <div className="bg-white rounded-[24px] p-6 shadow-sm border border-[#BFE0F5]">
+        {actionMsg && (
+          <div
+            className={`mb-4 p-3 rounded-[14px] text-xs font-semibold flex items-center gap-2 ${
+              actionMsg.type === 'success'
+                ? 'bg-blue-50 border border-[#1479BD]/30 text-[#1479BD]'
+                : 'bg-red-50 border border-[#D14343]/30 text-[#D14343]'
+            }`}
+          >
+            <CheckCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{actionMsg.text}</span>
+          </div>
+        )}
+
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-lg font-extrabold text-[#0F2E4C]">Direktori Pegawai Rumah Sakit</h3>
@@ -289,6 +328,19 @@ export const AdminPegawai: React.FC = () => {
                           <Power className="w-4 h-4" />
                         </button>
 
+                        {(staf.foto_url || staf.has_face_photo) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePhoto(staf)}
+                            disabled={deletingPhotoId === staf.id}
+                            aria-label={`Hapus foto ${staf.nama}`}
+                            className="w-8 h-8 rounded-[10px] bg-red-50 text-[#D14343] hover:bg-red-100 flex items-center justify-center transition disabled:opacity-50"
+                            title="Hapus Foto Pegawai"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={async () => {
@@ -337,6 +389,46 @@ export const AdminPegawai: React.FC = () => {
             )}
 
             <form onSubmit={handleSave} className="space-y-3.5">
+              {editingPegawai && (
+                <div className="p-3.5 rounded-[16px] bg-[#DCEDF8]/50 border border-[#BFE0F5] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-[14px] bg-[#1479BD] text-white font-extrabold text-sm flex items-center justify-center flex-shrink-0 overflow-hidden">
+                      {editingPegawai.foto_url ? (
+                        <img
+                          src={editingPegawai.foto_url}
+                          alt={editingPegawai.nama}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        editingPegawai.nama?.slice(0, 2).toUpperCase() || 'ST'
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[#0F2E4C] truncate">
+                        Foto / Gambar Pegawai
+                      </div>
+                      <div className="text-[11px] text-[#2F6A94] font-medium">
+                        {editingPegawai.foto_url || editingPegawai.has_face_photo
+                          ? 'Foto tersimpan di database'
+                          : 'Belum ada foto tersimpan'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(editingPegawai.foto_url || editingPegawai.has_face_photo) && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePhoto(editingPegawai)}
+                      disabled={deletingPhotoId === editingPegawai.id}
+                      className="h-[38px] px-3.5 rounded-full border border-[#D14343] text-[#D14343] font-bold text-xs hover:bg-red-50 transition inline-flex items-center gap-1.5 flex-shrink-0 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{deletingPhotoId === editingPegawai.id ? 'Menghapus...' : 'Hapus Foto'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[12px] font-bold text-[#2F6A94] uppercase tracking-wider mb-1">
